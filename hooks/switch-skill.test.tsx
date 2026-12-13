@@ -407,3 +407,35 @@ test('ไอคอนสวิตช์สามทาง', () => {
   expect(segmentSvg('all', true)).toMatch(/<path d="M16/)
   expect(segmentSvg('custom', true)).toMatch(/<line x1="16"/)
 })
+
+test('ผลคำสั่ง /sk ให้ผู้ใช้เห็นอย่างเดียว ไม่ส่งให้โมเดล', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const args of ['off caveman', 'list', 'on all']) {
+    expect((await $.command.run(run(args))).isTextDisplayOnly).toBe(true)
+  }
+})
+
+test('เมนูคลิกขวาเปิดหน้าต่าง', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = opened.length
+  const ui = await $.ui.mount({ plugin: 'switch-skill', surface: 'desktop', component: 'ContextMenu', props: {} } as any)
+  await ui.press({ key: 'open-pane' })
+  expect(opened.length).toBe(before + 1)
+  await ui.unmount()
+})
+
+test('พิมพ์ >sk ทำงานแทน /sk และไม่ส่งข้อความให้โมเดล', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const before = opened.length
+  const open = await $.prompt.submit({ text: '>sk' } as any)
+  expect((open as any).drop).toMatch(/เปิดหน้าต่าง Skill แล้ว/)
+  expect(opened.length).toBe(before + 1)
+  const off = await $.prompt.submit({ text: '>sk off caveman' } as any)
+  expect((off as any).drop).toMatch(/ปิด caveman:caveman/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toMatch(/ถูกปิด/)
+  const normal = await $.prompt.submit({ text: 'skip this' } as any)
+  expect((normal as any).drop).toBeUndefined()
+})

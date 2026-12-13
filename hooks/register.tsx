@@ -14,6 +14,8 @@ import type { SkillInfo } from '../types'
 
 const PANE = 'switch-skill'
 const COMMAND = 'sk'
+// พิมพ์ ">sk" (ไม่มี /) เพื่อใช้งานโดยไม่ส่งอะไรให้โมเดล
+const QUICK = /^>\s*sk(?:\s+([\s\S]*))?$/i
 const STORE_DISABLED = 'disabled'
 const STORE_PERSIST = 'isPersistent'
 
@@ -481,7 +483,8 @@ export const register: Register = on => {
 
   on('command.run', { command: COMMAND }, async ($, e) => {
     const answer = await runArgs($, e.args)
-    if (answer !== undefined) return { text: answer }
+    // ผลคำสั่งให้ผู้ใช้เห็นอย่างเดียว ไม่ส่งให้โมเดล (หมายเหตุการเปลี่ยนส่งแยกทาง prompt.submit)
+    if (answer !== undefined) return { text: answer, isTextDisplayOnly: true }
     const isPlaced = await openPane($)
     const off = await getDisabled($)
     const summary = off.length
@@ -489,8 +492,8 @@ export const register: Register = on => {
       : 'ตอนนี้เปิดทุกตัว'
     // เปิดหน้าต่างได้: ไม่ต้องมีข้อความในแชท
     if (isPlaced) return {}
-    return { text: `หน้าจอนี้แสดงหน้าต่างไม่ได้ — ${summary}` }
-  }).catch(() => ({ text: 'switch-skill: เปิดหน้าต่างไม่สำเร็จ ลองใหม่อีกครั้ง' }))
+    return { text: `หน้าจอนี้แสดงหน้าต่างไม่ได้ — ${summary}`, isTextDisplayOnly: true }
+  }).catch(() => ({ text: "switch-skill: เปิดหน้าต่างไม่สำเร็จ ลองใหม่อีกครั้ง", isTextDisplayOnly: true as const }))
 
   // ชั้น 1: ปฏิเสธการเรียก Skill tool ของตัวที่ถูกปิด
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
@@ -522,6 +525,15 @@ export const register: Register = on => {
 
   // ชั้น 4: บอกโมเดลทุก prompt ว่าตัวไหนถูกปิด (รายการเก่าที่ส่งไปแล้วยังอยู่ใน context)
   on('prompt.submit', async ($, e, next) => {
+    // ">sk ..." พิมพ์เป็นข้อความธรรมดา: ทำงานแทน /sk แล้วไม่ให้ข้อความเข้า session (ไม่ส่งให้โมเดล)
+    const typed = e.command ? undefined : QUICK.exec(e.text.trim())
+    if (typed) {
+      const args = typed[1] ?? ''
+      const answer = await runArgs($, args)
+      if (answer !== undefined) return { drop: answer }
+      const isPlaced = await openPane($, true)
+      return { drop: isPlaced ? 'เปิดหน้าต่าง Skill แล้ว (ไม่ได้ส่งข้อความให้ Claude)' : 'หน้าจอนี้แสดงหน้าต่างไม่ได้ ใช้ >sk list หรือ >sk on/off แทน' }
+    }
     if (e.command) return next(e)
     const note = noteFor(await getDisabled($), await read($, initialOff))
     if (!note || note === (await read($, lastNoted))) return next(e)
@@ -530,6 +542,18 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   // แถบเหนือช่องพิมพ์: บอกว่าใช้ skill ที่ติดตั้งเองอยู่กี่ตัว ปิดแถบได้ด้วย ✕ (ขึ้นใหม่เมื่อจำนวนเปลี่ยน)
+  // เมนูคลิกขวา (เดสก์ท็อป): เปิดหน้าต่างโดยไม่ต้องพิมพ์ /sk จึงไม่ส่งอะไรให้โมเดล
+  on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
+    const { Box, Button } = $.ui.resolve(e)
+    const rest = await next(e)
+    return (
+      <Box flexDirection="column">
+        {rest}
+        <Button key="open-pane" label="เปิด/ปิด Skill" onPress={() => void openPane($, true)} />
+      </Box>
+    )
+  })
+
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
     const off = await getDisabled($)
