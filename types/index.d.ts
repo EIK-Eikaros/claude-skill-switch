@@ -7,7 +7,7 @@ export type SkillInfo = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'open-skill': {
+    'switch-skill': {
       disabled: Shaped<string[]>
       skills: Shaped<SkillInfo[]>
       query: string
@@ -16,8 +16,12 @@ declare module 'claude-code' {
       lastNoted: string
       isWelcome: boolean
       askOnStart: boolean
+      filter: string
+      isSettingsOpen: boolean
       isDefaultOpen: boolean
       openGroups: string[]
+      lastCustom: string[]
+      bandDismissed: number
     }
   }
 }

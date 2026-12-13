@@ -1,9 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 
 const PANE = {
-  plugin: 'open-skill',
+  plugin: 'switch-skill',
   component: 'Pane',
-  requestId: 'open-skill',
+  requestId: 'switch-skill',
   props: {
     title: 'เปิด/ปิด Skill',
     isFocused: false,
@@ -74,7 +74,7 @@ test('ปิด skill จาก UI แล้วการเรียกถูก
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const ran = await $.command.run(RUN as any)
-  expect(ran.text).toMatch(/เปิดหน้าต่าง/)
+  expect(ran.text).toBeUndefined() // เปิดหน้าต่างแล้วไม่มีข้อความในแชท
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ key: 'skill:my-notes' })).toBeDefined()
@@ -84,7 +84,7 @@ test('ปิด skill จาก UI แล้วการเรียกถูก
   await ui.press({ key: 'group:mine:marketing' })
   await ui.press({ key: 'skill:marketing:seo-audit' })
   const btn = await ui.find({ key: 'skill:marketing:seo-audit' })
-  expect(btn?.text).toMatch(/ปิด/)
+  expect(btn?.text).toMatch(/ปิดอยู่/)
 
   const denied = await $.tool.call({ tool: 'Skill', skill: 'seo-audit' })
   expect(denied.deny).toMatch(/ถูกปิด/)
@@ -94,12 +94,13 @@ test('ปิด skill จาก UI แล้วการเรียกถูก
   const prompt = await $.skill.prompt({ skill: 'marketing:seo-audit', text: 'BODY' })
   expect(prompt.text).toMatch(/ถูกผู้ใช้ปิด/)
 
-  await ui.press({ key: 'enable-all' })
+  await ui.press({ key: 'mode:all' })
   const again = await $.tool.call({ tool: 'Skill', skill: 'seo-audit' })
   expect(again.deny).toBeUndefined()
 
-  await ui.press({ key: 'disable-all' })
+  await ui.press({ key: 'mode:claude' })
   expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'anthropic-skills:pdf' })).deny).toBeUndefined()
   await ui.unmount()
 })
 
@@ -108,13 +109,13 @@ test('ค้นหาแล้วกรองรายการ', async ($, on) 
   await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
   await $.command.run(RUN as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui.input({ key: 'search', text: 'SEO' })
+  await ui.input({ key: 'search', text: 'SEO', kind: 'change' })
   expect(await ui.find({ key: 'skill:marketing:seo-audit' })).toBeDefined()
   expect(await ui.find({ key: 'skill:my-notes' })).toBeUndefined()
   await ui.unmount()
 })
 
-import { filterListing, isDefaultSkill, matchDisabled } from './register'
+import { filterListing, isDefaultSkill, matchDisabled, segmentSvg, switchSvg } from './register'
 
 test('ตัด skill ที่ถูกปิดออกจาก skill_listing', async () => {
   const text = [
@@ -136,11 +137,14 @@ test('เลือกโหมด จำค่าล่าสุด', async ($, 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(RUN as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'start:remember' })
+  await ui.press({ key: 'manage' })
+  await ui.select({ key: 'start-mode', value: 'remember' })
+  await ui.press({ key: 'back' })
   await ui.press({ key: 'skill:my-notes' })
   expect(store.get('startMode')).toBe('remember')
   expect(store.get('disabled')).toEqual(['my-notes'])
-  await ui.press({ key: 'start:all' })
+  await ui.press({ key: 'manage' })
+  await ui.select({ key: 'start-mode', value: 'all' })
   expect(store.get('disabled')).toBeUndefined()
   await ui.unmount()
 })
@@ -194,7 +198,7 @@ test('แยกหน้าหลักกับโฟลเดอร์ Default
   // โฟลเดอร์พับอยู่
   expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeUndefined()
   expect(await ui.find({ key: 'skill:code-review' })).toBeUndefined()
-  await ui.press({ key: 'default-folder' })
+  await ui.press({ key: 'manage' })
   expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeDefined()
   expect(await ui.find({ key: 'skill:code-review' })).toBeDefined()
   await ui.unmount()
@@ -215,13 +219,13 @@ test('ปุ่มปิดทั้งกลุ่ม', async ($, on) => {
   await ui.press({ key: 'group-toggle:mine:marketing' })
   expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:campaign-plan' })).deny).toMatch(/ถูกปิด/)
   expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toBeUndefined()
-  expect((await ui.find({ key: 'group:mine:marketing' }))?.text).toMatch(/ปิด 2/)
+  expect((await ui.find({ key: 'group:mine:marketing' }))?.text).toMatch(/0\/2/)
+  expect((await ui.find({ key: 'group-toggle:mine:marketing' }))?.text).toMatch(/ปิดอยู่ทั้งหมด/)
   await ui.press({ key: 'group-toggle:mine:marketing' })
   expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:seo-audit' })).deny).toBeUndefined()
   await ui.unmount()
 })
 
-const BAND = { plugin: 'open-skill', component: 'AbovePrompt', props: { hasSurvey: false } } as const
 const run = (args: string) => ({ ...RUN, args }) as any
 
 test('คำสั่ง on/off/list', async ($, on) => {
@@ -236,25 +240,37 @@ test('คำสั่ง on/off/list', async ($, on) => {
   expect((await $.command.run(run('blah'))).text).toMatch(/วิธีใช้/)
 })
 
-test('แถบเหนือช่องพิมพ์', async ($, on) => {
+const BAND = { plugin: 'switch-skill', component: 'AbovePrompt', props: { hasSurvey: false } } as const
+
+test('แถบเหนือช่องพิมพ์: นับเฉพาะ skill ที่ติดตั้งเอง และปุ่ม ✕ ปิดแถบ', async ($, on) => {
   engine(on)
   on('ui.render', ($: any, e: any) => {
     const { Text } = $.ui.resolve(e)
     return <Text>engine</Text>
   })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  let ui = await $.ui.mount({ ...BAND, surface: 'terminal' } as any)
-  expect(await ui.find({ key: 'band-manage' })).toBeUndefined()
+  let ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect(await ui.find({ key: 'band-close' })).toBeUndefined() // เปิดครบทุกตัว
   await ui.unmount()
+  // ของตัวเอง 4 ตัว (marketing×2, caveman, my-notes) ปิด 2 → ใช้ 2 จาก 4
   await $.command.run(run('off caveman my-notes'))
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     ui = await $.ui.mount({ ...BAND, surface } as any)
-    expect((await ui.find({ type: 'Text', text: /ปิดอยู่ 2 skill/ }))).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /ใช้ skill ที่ติดตั้งเอง 2 จาก 4 ตัว/ })).toBeDefined()
     await ui.unmount()
   }
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
-  await ui.press({ key: 'band-enable-all' })
-  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toBeUndefined()
+  await ui.press({ key: 'band-close' })
+  expect(await ui.find({ type: 'Text', text: /ใช้ skill/ })).toBeUndefined()
+  await ui.unmount()
+  await $.command.run(run('on caveman'))
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect(await ui.find({ type: 'Text', text: /3 จาก 4 ตัว/ })).toBeDefined()
+  await ui.unmount()
+  // ปิดของตัวเองหมด → ไม่มีแถบ
+  await $.command.run(run('off caveman my-notes marketing'))
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect(await ui.find({ key: 'band-close' })).toBeUndefined()
   await ui.unmount()
 })
 
@@ -281,12 +297,12 @@ test('session ใหม่: เปิดหน้าต่างถามก่�
   store.delete('startMode')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await Promise.resolve()
-  expect(opened.some(o => o.id === 'open-skill' && o.focus === true)).toBe(true)
+  expect(opened.some(o => o.id === 'switch-skill' && o.focus === true)).toBe(true)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ key: 'welcome-start' })).toBeDefined()
   await ui.press({ key: 'skill:caveman:caveman' })
   await ui.press({ key: 'welcome-start' })
-  expect(closed.some(c => c.id === 'open-skill')).toBe(true)
+  expect(closed.some(c => c.id === 'switch-skill')).toBe(true)
   expect(await ui.find({ key: 'welcome-start' })).toBeUndefined()
   expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toBeUndefined()
   await ui.unmount()
@@ -308,4 +324,86 @@ test('mod โหลดใหม่ไม่ถามซ้ำ', async ($, on) =>
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await Promise.resolve()
   expect(opened.length).toBe(0)
+})
+
+test('ค้นหากรองทันทีที่พิมพ์', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'search', text: 'โน้ต', kind: 'change' })
+  expect(await ui.find({ key: 'skill:my-notes' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:caveman:caveman' })).toBeUndefined()
+  await ui.input({ key: 'search', text: 'zzz', kind: 'change' })
+  expect(await ui.find({ type: 'Text', text: /ไม่มี skill/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('หน้าต่างวาดได้ทุกหน้าจอ', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    expect(await ui.find({ key: 'skill:my-notes' })).toBeDefined()
+    await ui.press({ key: 'manage' })
+    expect(await ui.find({ key: 'start-mode' })).toBeDefined()
+    await ui.press({ key: 'back' })
+    await ui.unmount()
+  }
+})
+
+test('สวิตช์ SVG สามสถานะ', async () => {
+  expect(switchSvg('on')).toMatch(/cx="24"/)
+  expect(switchSvg('off')).toMatch(/cx="10"/)
+  expect(switchSvg('mixed')).toMatch(/cx="17"/)
+})
+
+test('มือถือ/VS Code ใช้ช่องค้นหาของแอป', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'vscode' })
+  await ui.input({ key: 'search', text: 'โน้ต', kind: 'change' })
+  expect(await ui.find({ key: 'skill:caveman:caveman' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('ปุ่ม ล้าง ข้างช่องค้นหาล้างคำค้น', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'search', text: 'โน้ต', kind: 'change' })
+  expect(await ui.find({ key: 'skill:caveman:caveman' })).toBeUndefined()
+  await ui.input({ key: 'search', text: 'โน้ต', kind: 'submit' })
+  expect(await ui.find({ key: 'skill:caveman:caveman' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('สวิตช์สามทาง: Claude / เลือกเอง / ทุกตัว และจำชุดที่เลือกเอง', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(run('off my-notes'))
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ type: 'Text', text: 'เลือกเอง' })).toBeDefined()
+  await ui.press({ key: 'mode:all' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: 'เปิดทุกตัว' })).toBeDefined()
+  await ui.press({ key: 'mode:claude' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toMatch(/ถูกปิด/)
+  expect(await ui.find({ type: 'Text', text: 'ใช้เฉพาะของ Claude' })).toBeDefined()
+  await ui.press({ key: 'mode:custom' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toBeUndefined()
+  await ui.unmount()
+})
+
+test('ไอคอนสวิตช์สามทาง', () => {
+  expect(segmentSvg('claude', true)).toMatch(/#D97757/)
+  expect(segmentSvg('custom', false)).not.toMatch(/circle cx="20" cy="14" r="12"/)
+  expect(segmentSvg('all', true)).toMatch(/r="12"/)
+  expect(segmentSvg('all', true)).toMatch(/<path d="M16/)
+  expect(segmentSvg('custom', true)).toMatch(/<line x1="16"/)
 })

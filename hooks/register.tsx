@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { SkillInfo } from '../types'
 
-// open-skill: /sk เปิดหน้าต่างเลือกเปิด/ปิด skill ทีละตัว หรือ /sk on/off/list
+// switch-skill: /sk เปิดหน้าต่างเลือกเปิด/ปิด skill ทีละตัว หรือ /sk on/off/list
 //
 // skill ถอดออกจาก session จริงไม่ได้ จึงบังคับด้วย 4 ชั้น:
 //  1. tool.call บน Skill tool: ปฏิเสธการเรียก skill ที่ถูกปิด
@@ -12,23 +12,23 @@ import type { SkillInfo } from '../types'
 //  3. prompt.attachment (skill_listing): ตัด skill ที่ถูกปิดออกจากรายการที่ส่งให้โมเดล
 //  4. prompt.submit: แนบบันทึกบอกโมเดลว่า skill ไหนถูกปิดอยู่
 
-const PANE = 'open-skill'
+const PANE = 'switch-skill'
 const COMMAND = 'sk'
 const STORE_DISABLED = 'disabled'
 const STORE_PERSIST = 'isPersistent'
 
-const disabled = atom({ plugin: 'open-skill', key: 'disabled' } as const, [], {
+const disabled = atom({ plugin: 'switch-skill', key: 'disabled' } as const, [], {
   shape: 'disabled-1',
 })
-const skills = atom({ plugin: 'open-skill', key: 'skills' } as const, [], {
+const skills = atom({ plugin: 'switch-skill', key: 'skills' } as const, [], {
   shape: 'skills-1',
 })
-const query = atom({ plugin: 'open-skill', key: 'query' } as const, '')
-const startMode = atom({ plugin: 'open-skill', key: 'startMode' } as const, 'default-only' as string)
-const initialOff = atom({ plugin: 'open-skill', key: 'initialOff' } as const, [], { shape: 'initial-1' })
-const lastNoted = atom({ plugin: 'open-skill', key: 'lastNoted' } as const, '')
-const isWelcome = atom({ plugin: 'open-skill', key: 'isWelcome' } as const, false)
-const askOnStart = atom({ plugin: 'open-skill', key: 'askOnStart' } as const, true)
+const query = atom({ plugin: 'switch-skill', key: 'query' } as const, '')
+const startMode = atom({ plugin: 'switch-skill', key: 'startMode' } as const, 'default-only' as string)
+const initialOff = atom({ plugin: 'switch-skill', key: 'initialOff' } as const, [], { shape: 'initial-1' })
+const lastNoted = atom({ plugin: 'switch-skill', key: 'lastNoted' } as const, '')
+const isWelcome = atom({ plugin: 'switch-skill', key: 'isWelcome' } as const, false)
+const askOnStart = atom({ plugin: 'switch-skill', key: 'askOnStart' } as const, true)
 const STORE_ASK = 'askOnStart'
 const WELCOME_TITLE = 'เลือก skill สำหรับ session นี้'
 
@@ -48,8 +48,73 @@ async function loadStartMode($: EngineInterface): Promise<StartMode> {
   if ((await $.store.get(STORE_PERSIST)) === true) return 'remember'
   return 'default-only'
 }
-const isDefaultOpen = atom({ plugin: 'open-skill', key: 'isDefaultOpen' } as const, false)
-const openGroups = atom({ plugin: 'open-skill', key: 'openGroups' } as const, [] as string[])
+const isDefaultOpen = atom({ plugin: 'switch-skill', key: 'isDefaultOpen' } as const, false)
+const openGroups = atom({ plugin: 'switch-skill', key: 'openGroups' } as const, [] as string[])
+const filter = atom({ plugin: 'switch-skill', key: 'filter' } as const, 'all' as string)
+const isSettingsOpen = atom({ plugin: 'switch-skill', key: 'isSettingsOpen' } as const, false)
+// ชุดที่เลือกเองล่าสุด (ตำแหน่งกลางของสวิตช์สามทาง)
+// แถบเหนือช่องพิมพ์ถูกปิดไว้ตอนใช้ skill ของตัวเองอยู่กี่ตัว (-1 = ยังไม่ปิด) — จำนวนเปลี่ยนแล้วขึ้นใหม่
+const bandDismissed = atom({ plugin: 'switch-skill', key: 'bandDismissed' } as const, -1)
+const lastCustom = atom({ plugin: 'switch-skill', key: 'lastCustom' } as const, [] as string[])
+type Filter = 'all' | 'on' | 'off'
+type SwitchState = 'on' | 'off' | 'mixed'
+
+// สวิตช์แบบ macOS: ราง + ปุ่มกลม สีเขียวอมฟ้าเมื่อเปิด เทาโปร่งเมื่อปิด ครึ่งทางเมื่อเปิดบางตัว
+type Mode3 = 'claude' | 'custom' | 'all'
+
+// สวิตช์สามทาง: ราง 1 เส้นแบ่งเป็น 3 ช่อง แต่ละช่องเป็นปุ่มของตัวเอง
+// ช่องที่เลือกมีปุ่มกลมสีขาว ไอคอนในช่องบอกความหมาย
+export function segmentSvg(pos: Mode3, isActive: boolean): string {
+  const W = 40
+  const H = 28
+  const track =
+    pos === 'claude'
+      ? `<path d="M14 0H${W}V${H}H14A14 14 0 0 1 14 0Z" fill="#8E8E93" fill-opacity="0.25"/>`
+      : pos === 'all'
+        ? `<path d="M0 0H${W - 14}A14 14 0 0 1 ${W - 14} ${H}H0Z" fill="#8E8E93" fill-opacity="0.25"/>`
+        : `<rect width="${W}" height="${H}" fill="#8E8E93" fill-opacity="0.25"/>`
+  const cx = W / 2
+  const cy = H / 2
+  const knob = isActive ? `<circle cx="${cx}" cy="${cy}" r="12" fill="#FFFFFF"/>` : ''
+  const dim = '#9A9AA0'
+  let icon = ''
+  if (pos === 'claude') {
+    const c = isActive ? '#D97757' : dim
+    const rays = [0, 45, 90, 135, 180, 225, 270, 315]
+      .map(a => {
+        const rad = (a * Math.PI) / 180
+        const x1 = (cx + Math.cos(rad) * 2.5).toFixed(2)
+        const y1 = (cy + Math.sin(rad) * 2.5).toFixed(2)
+        const x2 = (cx + Math.cos(rad) * 7.5).toFixed(2)
+        const y2 = (cy + Math.sin(rad) * 7.5).toFixed(2)
+        return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`
+      })
+      .join('')
+    icon = `<g stroke="${c}" stroke-width="2.2" stroke-linecap="round">${rays}</g>`
+  } else {
+    // กล่องเช็กแบบสามสถานะ: กลาง = ขีด (เปิดบางตัว), ขวา = ติ๊กถูก (เปิดทุกตัว)
+    const c = isActive ? '#2F9E8F' : dim
+    const box = `<rect x="${cx - 7.5}" y="${cy - 7.5}" width="15" height="15" rx="3.5" fill="${c}"/>`
+    const mark =
+      pos === 'all'
+        ? `<path d="M${cx - 4} ${cy + 0.2}L${cx - 1.2} ${cy + 3}L${cx + 4.2} ${cy - 3.2}" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+        : `<line x1="${cx - 4}" y1="${cy}" x2="${cx + 4}" y2="${cy}" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>`
+    icon = box + mark
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${track}${knob}${icon}</svg>`
+}
+
+export function switchSvg(state: SwitchState): string {
+  const track = state === 'off' ? '#8E8E93' : '#2F9E8F'
+  const opacity = state === 'off' ? '0.38' : state === 'mixed' ? '0.6' : '1'
+  const x = state === 'on' ? 24 : state === 'off' ? 10 : 17
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="34" height="20" viewBox="0 0 34 20">' +
+    `<rect x="0" y="0" width="34" height="20" rx="10" fill="${track}" fill-opacity="${opacity}"/>` +
+    `<circle cx="${x}" cy="10" r="8" fill="#FFFFFF"/>` +
+    '</svg>'
+  )
+}
 
 type Entry = { kind: 'skill'; skill: SkillInfo } | { kind: 'group'; name: string; skills: SkillInfo[] }
 
@@ -363,7 +428,19 @@ export function noteFor(off: readonly string[], initial: readonly string[]): str
   const parts: string[] = []
   if (nowOff.length) parts.push(`ผู้ใช้ปิด skill เหล่านี้ อย่าเรียกใช้: ${nowOff.join(', ')}`)
   if (nowOn.length) parts.push(`ผู้ใช้เปิด skill เหล่านี้เพิ่ม เรียกใช้ด้วย Skill tool ได้แล้ว: ${nowOn.join(', ')}`)
-  return parts.length ? `[open-skill] ${parts.join(' / ')}` : ''
+  return parts.length ? `[switch-skill] ${parts.join(' / ')}` : ''
+}
+
+async function chooseStartMode($: EngineInterface, id: StartMode): Promise<void> {
+  await update($, startMode, () => id)
+  await $.store.set(STORE_START_MODE, id)
+  await $.store.delete(STORE_PERSIST)
+  if (id === 'remember') {
+    await $.store.set(STORE_DISABLED, await read($, disabled))
+  } else {
+    await $.store.delete(STORE_DISABLED)
+  }
+  $.ui.toast(`session ถัดไป: ${START_MODES.find(m => m.id === id)?.label ?? id}`)
 }
 
 async function finishWelcome($: EngineInterface): Promise<void> {
@@ -410,12 +487,10 @@ export const register: Register = on => {
     const summary = off.length
       ? `ตอนนี้ปิดอยู่ ${off.length} ตัว: ${off.join(', ')}`
       : 'ตอนนี้เปิดทุกตัว'
-    return {
-      text: isPlaced
-        ? `เปิดหน้าต่าง "เปิด/ปิด Skill" แล้ว — ${summary}`
-        : `หน้าจอนี้แสดงหน้าต่างไม่ได้ — ${summary}`,
-    }
-  }).catch(() => ({ text: 'open-skill: เปิดหน้าต่างไม่สำเร็จ ลองใหม่อีกครั้ง' }))
+    // เปิดหน้าต่างได้: ไม่ต้องมีข้อความในแชท
+    if (isPlaced) return {}
+    return { text: `หน้าจอนี้แสดงหน้าต่างไม่ได้ — ${summary}` }
+  }).catch(() => ({ text: 'switch-skill: เปิดหน้าต่างไม่สำเร็จ ลองใหม่อีกครั้ง' }))
 
   // ชั้น 1: ปฏิเสธการเรียก Skill tool ของตัวที่ถูกปิด
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
@@ -433,7 +508,7 @@ export const register: Register = on => {
     const hit = matchDisabled(e.skill, await getDisabled($))
     if (hit) {
       return {
-        text: `[open-skill] skill "${hit}" ถูกผู้ใช้ปิดไว้ด้วย /sk จึงไม่โหลดเนื้อหา ให้แจ้งผู้ใช้ว่า skill นี้ถูกปิดอยู่ และเปิดได้อีกครั้งด้วย /sk`,
+        text: `[switch-skill] skill "${hit}" ถูกผู้ใช้ปิดไว้ด้วย /sk จึงไม่โหลดเนื้อหา ให้แจ้งผู้ใช้ว่า skill นี้ถูกปิดอยู่ และเปิดได้อีกครั้งด้วย /sk`,
       }
     }
     return next(e)
@@ -454,204 +529,384 @@ export const register: Register = on => {
     return next({ ...e, context: [...(e.context ?? []), note] })
   }).catch(($, e, next) => next(e))
 
-  // แถบเหนือช่องพิมพ์: ขึ้นเฉพาะตอนมี skill ถูกปิด
+  // แถบเหนือช่องพิมพ์: บอกว่าใช้ skill ที่ติดตั้งเองอยู่กี่ตัว ปิดแถบได้ด้วย ✕ (ขึ้นใหม่เมื่อจำนวนเปลี่ยน)
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    if (e.props.hasSurvey) return next(e)
     const off = await getDisabled($)
-    if (off.length === 0 || e.props.hasSurvey) return next(e)
+    let all = (await read($, skills)) as readonly SkillInfo[]
+    if (all.length === 0) {
+      all = await loadSkills($)
+      if (all.length === 0) return next(e)
+      const list = all
+      await update($, skills, () => list)
+    }
+    const offSet = new Set(off)
+    const mine = all.filter(skill => !isDefaultSkill(skill))
+    const count = mine.filter(skill => !offSet.has(skill.name)).length
+    // ขึ้นเฉพาะตอนเปิด skill ของตัวเองอยู่บางตัว (ไม่ครบ หรือไม่มีเลย ไม่ต้องเตือน)
+    if (count === 0 || off.length === 0) return next(e)
+    if ((await read($, bandDismissed)) === count) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
-    const names = off.length <= 3 ? off.join(', ') : `${off.slice(0, 3).join(', ')} และอีก ${off.length - 3}`
     return (
-      <Box flexDirection="row" gap={1} flexWrap="wrap">
-        <Text color="yellow">🔒 ปิดอยู่ {off.length} skill:</Text>
-        <Text dimColor>{names}</Text>
-        <Button key="band-manage" label="จัดการ" onPress={() => void openPane($)} />
-        <Button key="band-enable-all" label="เปิดทั้งหมด" onPress={() => setDisabled($, () => [])} />
+      <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
+        <Text dimColor>
+          ใช้ skill ที่ติดตั้งเอง {count} จาก {mine.length} ตัว
+        </Text>
+        <Button key="band-close" plain dimColor label="✕" onPress={() => update($, bandDismissed, () => count)} />
       </Box>
     )
   })
 
+  // แถบเหนือช่องพิมพ์: ขึ้นเฉพาะตอนมี skill ถูกปิด
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Input } = $.ui.resolve(e)
+    const { Box, Text, Button, Input, Select } = $.ui.resolve(e)
+    const table = $.ui.resolve(e)
+    const Svg = 'Svg' in table ? table.Svg : undefined
     const all = await read($, skills)
-    const off = await getDisabled($)
+    const off = await read($, disabled)
     const q = await read($, query)
     const mode = await read($, startMode)
     const welcome = await read($, isWelcome)
     const ask = await read($, askOnStart)
     const folderOpen = await read($, isDefaultOpen)
     const groupsOpen = new Set(await read($, openGroups))
-    const shown = all.filter(s => matchesQuery(s, q))
+    const view = (await read($, filter)) as Filter
+    const settingsOpen = await read($, isSettingsOpen)
     const offSet = new Set(off)
-    const shownNames = shown.map(s => s.name)
-    const scope = q ? `ที่แสดง (${shown.length})` : 'ทั้งหมด'
+
+    void view
+    const shown = all.filter(s => matchesQuery(s, q))
+    const isFiltering = q.length > 0
     const mine = shown.filter(s => !isDefaultSkill(s))
     const defaults = shown.filter(isDefaultSkill)
-    const isFolderShown = folderOpen || q.length > 0
-    const defaultsOff = defaults.filter(s => offSet.has(s.name)).length
+    const offTotal = all.filter(s => offSet.has(s.name)).length
+    const onTotal = all.length - offTotal
 
+    const toggleMany = (names: readonly string[], turnOff: boolean) =>
+      setDisabled($, list => (turnOff ? [...list, ...names] : list.filter(n => !names.includes(n))))
+
+    // สวิตช์: วาดเป็น SVG บนหน้าจอที่รองรับ เทอร์มินัลใช้ตัวอักษร
+    const canSvg = e.surface !== 'terminal'
+    const stateOf = (names: readonly string[]): SwitchState => {
+      const offCount = names.filter(n => offSet.has(n)).length
+      return offCount === 0 ? 'on' : offCount === names.length ? 'off' : 'mixed'
+    }
+    const switchView = (state: SwitchState, alt: string) =>
+      canSvg && Svg ? (
+        <Svg source={switchSvg(state)} alt={alt} width={34} height={20} />
+      ) : (
+        <Text color={state === 'off' ? 'inactive' : 'success'}>
+          {state === 'on' ? '[● on ]' : state === 'off' ? '[ off○]' : '[ ◐  ]'}
+        </Text>
+      )
+
+    // เส้นคั่นบาง ๆ เต็มความกว้าง (ตัดส่วนเกินทิ้ง)
+    const divider = (key: string) =>
+      canSvg && Svg ? (
+        <Box key={key} overflow="hidden" height={1}>
+          <Svg
+            source={'<svg xmlns="http://www.w3.org/2000/svg" width="2400" height="1"><rect width="2400" height="1" fill="#8E8E93" fill-opacity="0.25"/></svg>'}
+            alt=""
+            width={2400}
+            height={1}
+          />
+        </Box>
+      ) : (
+        <Box key={key} overflow="hidden">
+          <Text color="subtle" wrap="clip">
+            {'─'.repeat(240)}
+          </Text>
+        </Box>
+      )
+
+    // ชื่อซ้ำกัน (คนละ plugin) แสดงชื่อเต็ม
+    const shortCount = new Map<string, number>()
+    for (const s of all) shortCount.set(shortName(s.name), (shortCount.get(shortName(s.name)) ?? 0) + 1)
+    const displayName = (s: SkillInfo) =>
+      (shortCount.get(shortName(s.name)) ?? 0) > 1 ? s.name : shortName(s.name)
+
+    // แถว: ชื่อ + คำอธิบาย ทางซ้าย, สวิตช์ชิดขวา — แตะตรงไหนก็สลับ
     const row = (skill: SkillInfo) => {
       const isOff = offSet.has(skill.name)
+      const desc = skill.description.replace(/\s+/g, ' ').trim()
       return (
-        <Box key={`row:${skill.name}`} flexDirection="column" marginBottom={1}>
+        <Button
+          key={`skill:${skill.name}`}
+          label={`${isOff ? 'OFF' : 'ON'} ${skill.name}`}
+          plain
+          onPress={() => toggleMany([skill.name], !isOff)}
+        >
+          <Box flexDirection="row" alignItems="center" gap={2} paddingY="xs" paddingX="xs">
+            <Box flexDirection="column" flexGrow={1} flexShrink={1}>
+              <Text weight="medium" dimColor={isOff} wrap="truncate-end">
+                {displayName(skill)}
+              </Text>
+              {desc ? (
+                <Text size="footnote" dimColor wrap="truncate-end" maxLines={1}>
+                  {desc}
+                </Text>
+              ) : null}
+            </Box>
+            {switchView(isOff ? 'off' : 'on', isOff ? 'ปิดอยู่' : 'เปิดอยู่')}
+          </Box>
+        </Button>
+      )
+    }
+
+    // หัวกลุ่ม: ▸ ชื่อ  n/m        [สวิตช์ทั้งกลุ่ม]
+    const groupHead = (
+      key: string,
+      toggleKey: string,
+      name: string,
+      names: readonly string[],
+      isOpen: boolean,
+      onToggle: () => unknown,
+      isSection = false,
+    ) => {
+      const state = stateOf(names)
+      const onCount = names.filter(n => !offSet.has(n)).length
+      return (
+        <Box flexDirection="row" alignItems="center" gap={2} paddingY="xs" paddingX="xs">
+          <Box flexGrow={1} flexShrink={1}>
+            <Button
+              key={key}
+              plain
+              label={`${isOpen ? '▾' : '▸'}  ${name}   ${onCount}/${names.length}`}
+              onPress={onToggle}
+            >
+              <Text bold>
+                {isOpen ? '▾' : '▸'}  {name}
+              </Text>
+              <Text dimColor>   {onCount}/{names.length}</Text>
+            </Button>
+          </Box>
           <Button
-            key={`skill:${skill.name}`}
-            label={`${isOff ? '⬜ ปิด' : '✅ เปิด'}  ${skill.name}`}
-            onPress={() =>
-              setDisabled($, list =>
-                isOff ? list.filter(n => n !== skill.name) : [...list, skill.name],
-              )
-            }
-          />
-          <Text dimColor>
-            [{sourceLabel(skill)}] {skill.description.slice(0, 160) || '(ไม่มีคำอธิบาย)'}
-          </Text>
+            key={toggleKey}
+            plain
+            label={state === 'off' ? `เปิด${isSection ? 'ทั้งหมด' : 'ทั้งกลุ่ม'}` : `ปิด${isSection ? 'ทั้งหมด' : 'ทั้งกลุ่ม'}`}
+            onPress={() => toggleMany(names, state !== 'off')}
+          >
+            {switchView(state, state === 'on' ? 'เปิดอยู่ทั้งหมด' : state === 'off' ? 'ปิดอยู่ทั้งหมด' : 'เปิดอยู่บางตัว')}
+          </Button>
+        </Box>
+      )
+    }
+
+    const group = (name: string, list: readonly SkillInfo[], scopeKey: string) => {
+      const id = `${scopeKey}:${name}`
+      const isOpen = groupsOpen.has(id) || isFiltering
+      return (
+        <Box key={`group:${id}`} flexDirection="column">
+          {groupHead(`group:${id}`, `group-toggle:${id}`, name, list.map(x => x.name), isOpen, () =>
+            update($, openGroups, l => (l.includes(id) ? l.filter(x => x !== id) : [...l, id])),
+          )}
+          {isOpen && (
+            <Box flexDirection="column" marginLeft={2}>
+              {divider(`div:${id}:top`)}
+              {rows(list, id)}
+            </Box>
+          )}
         </Box>
       )
     }
 
     const entries = (list: readonly SkillInfo[], scopeKey: string) =>
-      groupByPlugin(list).map(entry => {
-        if (entry.kind === 'skill') return row(entry.skill)
-        const id = `${scopeKey}:${entry.name}`
-        const isOpen = groupsOpen.has(id) || q.length > 0
-        const names = entry.skills.map(x => x.name)
-        const offCount = names.filter(n => offSet.has(n)).length
-        const isAllOff = offCount === names.length
-        return (
-          <Box key={`group:${id}`} flexDirection="column" marginBottom={1}>
-            <Box flexDirection="row" gap={1} flexWrap="wrap">
-              <Button
-                key={`group:${id}`}
-                label={`${isOpen ? '📂' : '📁'} ${entry.name} (${names.length} ตัว${offCount ? `, ปิด ${offCount}` : ''})`}
-                onPress={() =>
-                  update($, openGroups, list =>
-                    list.includes(id) ? list.filter(x => x !== id) : [...list, id],
-                  )
-                }
-              />
-              <Button
-                key={`group-toggle:${id}`}
-                label={isAllOff ? 'เปิดทั้งกลุ่ม' : 'ปิดทั้งกลุ่ม'}
-                onPress={() =>
-                  setDisabled($, list =>
-                    isAllOff ? list.filter(n => !names.includes(n)) : [...list, ...names],
-                  )
-                }
-              />
-            </Box>
-            {isOpen && <Box flexDirection="column" marginLeft={2}>{entry.skills.map(row)}</Box>}
-          </Box>
-        )
-      })
+      groupByPlugin(list).flatMap((entry, i) => [
+        ...(i > 0 ? [divider(`div:${scopeKey}:${i}`)] : []),
+        entry.kind === 'skill' ? row(entry.skill) : group(entry.name, entry.skills, scopeKey),
+      ])
+    const rows = (list: readonly SkillInfo[], scopeKey: string) =>
+      list.flatMap((skill, i) => [...(i > 0 ? [divider(`div:${scopeKey}:${i}`)] : []), row(skill)])
 
+    const modeLabel = START_MODES.find(m => m.id === mode)?.label ?? mode
+    const mineNames = all.filter(x => !isDefaultSkill(x)).map(x => x.name)
+    const defaultNames = all.filter(isDefaultSkill).map(x => x.name)
+    const mineOn = mineNames.filter(n => !offSet.has(n)).length
+    const defaultsOn = defaultNames.filter(n => !offSet.has(n)).length
+    const isAllOn = offSet.size === 0
+    const isOnlyClaude = !isAllOn && mineOn === 0 && defaultsOn === defaultNames.length
+    const mode3: Mode3 = isAllOn ? 'all' : isOnlyClaude ? 'claude' : 'custom'
+    const saved = await read($, lastCustom)
+    const keepCustom = async () => {
+      if (mode3 === 'custom') await update($, lastCustom, () => [...offSet])
+    }
+    const MODE_TEXT: Record<Mode3, string> = {
+      claude: 'ใช้เฉพาะของ Claude',
+      custom: 'เลือกเอง',
+      all: 'เปิดทุกตัว',
+    }
+    const segment = (pos: Mode3, onPress: () => unknown) => {
+      const isActive = mode3 === pos
+      return (
+        <Button key={`mode:${pos}`} plain label={MODE_TEXT[pos]} onPress={onPress}>
+          {canSvg && Svg ? (
+            <Svg source={segmentSvg(pos, isActive)} alt={MODE_TEXT[pos]} width={40} height={28} />
+          ) : (
+            <Text color={isActive ? 'success' : 'inactive'} bold={isActive}>
+              {pos === 'claude' ? ' ✳ ' : pos === 'custom' ? ' ⊟ ' : ' ☑ '}
+            </Text>
+          )}
+        </Button>
+      )
+    }
+
+    const search = (
+      <Input
+        key="search"
+        placeholder="ค้นหา"
+        value={q}
+        submitLabel="ล้าง"
+        onInput={value => void update($, query, () => value)}
+        onSubmit={() => void update($, query, () => '')}
+      />
+    )
+    const emptySearch =
+      q && shown.length === 0 ? (
+        <Box paddingX="xs">
+          <Text dimColor>ไม่มี skill ชื่อหรือคำอธิบายตรงกับ "{q}"</Text>
+        </Box>
+      ) : null
+
+    // ── หน้าจัดการ: skill ของ Claude + ตั้งค่า session ใหม่ ──
+    if (settingsOpen) {
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row" alignItems="center" gap={2}>
+            <Button key="back" plain label="‹ กลับ" onPress={() => update($, isSettingsOpen, () => false)} />
+            <Text size="heading" weight="semibold">
+              จัดการ
+            </Text>
+          </Box>
+
+          <Box flexDirection="column">
+            <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={2} paddingX="xs" paddingBottom="xs">
+              <Text bold>skill ของ Claude</Text>
+              <Button
+                key="default"
+                plain
+                label={stateOf(defaultNames) === 'off' ? 'เปิดทั้งหมด' : 'ปิดทั้งหมด'}
+                onPress={() => toggleMany(defaultNames, stateOf(defaultNames) !== 'off')}
+              >
+                {switchView(stateOf(defaultNames), 'skill ของ Claude ทั้งหมด')}
+              </Button>
+            </Box>
+            {search}
+            {emptySearch}
+            {divider('div:default:top')}
+            {entries(defaults, 'default')}
+            {divider('div:default:end')}
+          </Box>
+
+          <Box flexDirection="column" gap={1} paddingX="xs">
+            <Text bold>session ใหม่</Text>
+            <Select
+              key="start-mode"
+              label="เริ่มด้วย"
+              value={mode}
+              options={START_MODES.map(m => ({ value: m.id, label: m.label }))}
+              onSelect={value => void chooseStartMode($, value as StartMode)}
+            />
+            <Button
+              key="ask-toggle"
+              plain
+              label={ask ? 'ถามก่อนเริ่ม session ใหม่: เปิด' : 'ถามก่อนเริ่ม session ใหม่: ปิด'}
+              onPress={async () => {
+                await update($, askOnStart, () => !ask)
+                await $.store.set(STORE_ASK, !ask)
+              }}
+            >
+              <Box flexDirection="row" alignItems="center" gap={2}>
+                <Box flexGrow={1}>
+                  <Text>ให้เลือก skill ทุกครั้งที่เริ่ม session ใหม่</Text>
+                </Box>
+                {switchView(ask ? 'on' : 'off', ask ? 'เปิด' : 'ปิด')}
+              </Box>
+            </Button>
+            <Button
+              key="refresh"
+              plain
+              dimColor
+              label="โหลดรายการ skill ใหม่"
+              onPress={async () => {
+                const list = await loadSkills($)
+                await update($, skills, () => list)
+              }}
+            />
+          </Box>
+        </Box>
+      )
+    }
+
+    // ── หน้าหลัก: ทางลัด + skill ที่ติดตั้งเอง ──
     return (
       <Box flexDirection="column" gap={1}>
         {welcome ? (
-          <Box flexDirection="column" gap={1} borderStyle="round" paddingX={1}>
-            <Text bold>Session ใหม่ — เลือก skill ที่จะใช้</Text>
-            <Text dimColor>
-              ตอนนี้เปิดเฉพาะตามโหมด "{START_MODES.find(m => m.id === mode)?.label ?? mode}" กดเปิดตัวที่ต้องการด้านล่าง แล้วกด "เริ่มใช้งาน"
+          <Box flexDirection="column" gap={1}>
+            <Text size="title" weight="semibold">
+              session นี้จะใช้ skill ไหนบ้าง
             </Text>
-            <Box flexDirection="row" gap={1} flexWrap="wrap">
-              <Button key="welcome-start" label="เริ่มใช้งาน" onPress={() => finishWelcome($)} />
-              <Button
-                key="welcome-ask"
-                label={ask ? '☑ ถามทุกครั้งที่เปิด session ใหม่' : '☐ ถามทุกครั้งที่เปิด session ใหม่'}
-                onPress={async () => {
-                  await update($, askOnStart, () => !ask)
-                  await $.store.set(STORE_ASK, !ask)
-                }}
-              />
-            </Box>
+            <Text dimColor>แตะสวิตช์เพื่อเปลี่ยน แล้วกดเริ่มใช้งาน</Text>
           </Box>
         ) : (
-          <Text bold>เปิด/ปิด Skill</Text>
-        )}
-        <Text dimColor>
-          {all.length === 0
-            ? 'กำลังโหลดรายการ skill…'
-            : `ปิดอยู่ ${all.filter(s => offSet.has(s.name)).length} จาก ${all.length} ตัว`}
-        </Text>
-        <Input
-          key="search"
-          label="ค้นหา"
-          placeholder="พิมพ์ชื่อ คำอธิบาย หรือแหล่งที่มา"
-          value={q}
-          submitLabel="ค้นหา"
-          onInput={value => void update($, query, () => value)}
-          onSubmit={value => void update($, query, () => value)}
-        />
-        <Box flexDirection="row" gap={1} flexWrap="wrap">
-          <Button
-            key="enable-all"
-            label={`เปิด${scope}`}
-            onPress={() => setDisabled($, list => list.filter(n => !shownNames.includes(n)))}
-          />
-          <Button
-            key="disable-all"
-            label={`ปิด${scope}`}
-            onPress={() => setDisabled($, list => [...list, ...shownNames])}
-          />
-          <Button
-            key="refresh"
-            label="รีเฟรชรายการ"
-            onPress={async () => {
-              const list = await loadSkills($)
-              await update($, skills, () => list)
-            }}
-          />
-          {q ? (
-            <Button key="clear-search" label="ล้างคำค้น" onPress={() => update($, query, () => '')} />
-          ) : null}
-        </Box>
-        <Box flexDirection="row" gap={1} flexWrap="wrap">
-          <Text>session ใหม่:</Text>
-          {START_MODES.map(m => (
-            <Button
-              key={`start:${m.id}`}
-              label={`${mode === m.id ? '◉' : '○'} ${m.label}`}
-              onPress={async () => {
-                await update($, startMode, () => m.id)
-                await $.store.set(STORE_START_MODE, m.id)
-                await $.store.delete(STORE_PERSIST)
-                if (m.id === 'remember') {
-                  await $.store.set(STORE_DISABLED, await read($, disabled))
-                } else {
-                  await $.store.delete(STORE_DISABLED)
-                }
-                $.ui.toast(`session ถัดไป: ${m.label}`)
-              }}
-            />
-          ))}
-          <Button
-            key="ask-toggle"
-            label={ask ? '☑ ถามก่อนเริ่ม' : '☐ ถามก่อนเริ่ม'}
-            onPress={async () => {
-              await update($, askOnStart, () => !ask)
-              await $.store.set(STORE_ASK, !ask)
-            }}
-          />
-        </Box>
-        {all.length > 0 && shown.length === 0 && <Text dimColor>ไม่พบ skill ที่ตรงกับคำค้น</Text>}
-        <Box flexDirection="column">
-          <Text bold>ที่ฉันติดตั้งเอง ({mine.length})</Text>
-          {all.length > 0 && mine.length === 0 && <Text dimColor>(ไม่มี)</Text>}
-          {entries(mine, 'mine')}
-        </Box>
-        {defaults.length > 0 && (
-          <Box flexDirection="column">
-            <Button
-              key="default-folder"
-              label={`${isFolderShown ? '📂' : '📁'} ${DEFAULT_FOLDER} (${defaults.length} ตัว${defaultsOff ? `, ปิด ${defaultsOff}` : ''})${q ? '' : isFolderShown ? '  — กดเพื่อพับ' : '  — กดเพื่อเปิด'}`}
-              onPress={() => update($, isDefaultOpen, open => !open)}
-            />
-            {isFolderShown && <Box flexDirection="column" marginLeft={2}>{entries(defaults, 'default')}</Box>}
+          <Box flexDirection="row" alignItems="flex-end" justifyContent="space-between" gap={2}>
+            <Text size="title" weight="semibold">
+              Skill
+            </Text>
+            <Text dimColor>
+              {all.length === 0 ? 'กำลังโหลด…' : `เปิด ${onTotal} จาก ${all.length}`}
+            </Text>
           </Box>
         )}
-        <Text dimColor>
-          วิธีบังคับ: ปฏิเสธการเรียก Skill tool, แทนเนื้อหา skill ด้วยข้อความ "ถูกปิด", ตัดออกจากรายการที่ส่งให้โมเดล
-          และแนบบันทึกทุก prompt (ถอด skill ออกจาก session จริงไม่ได้)
-        </Text>
+
+        <Box flexDirection="row" alignItems="center" gap={2} flexWrap="wrap">
+          <Box flexDirection="row" gap={0}>
+            {segment('claude', async () => {
+              await keepCustom()
+              await setDisabled($, () => mineNames)
+            })}
+            {segment('custom', async () => {
+              if (mode3 === 'custom') return
+              if (saved.length > 0) await setDisabled($, () => saved)
+              else $.ui.toast('ยังไม่เคยเลือกเอง แตะสวิตช์ของแต่ละ skill ด้านล่าง')
+            })}
+            {segment('all', async () => {
+              await keepCustom()
+              await setDisabled($, () => [])
+            })}
+          </Box>
+          <Text dimColor>{MODE_TEXT[mode3]}</Text>
+          {welcome && (
+            <Button key="welcome-start" variant="primary" label="เริ่มใช้งาน" onPress={() => finishWelcome($)} />
+          )}
+        </Box>
+
+        <Box flexDirection="column">
+          {mineNames.length > 0 && search}
+          {emptySearch}
+          {mine.length > 0 && divider('div:mine:top')}
+          {entries(mine, 'mine')}
+          {mine.length > 0 && divider('div:mine:end')}
+          {all.length > 0 && mineNames.length === 0 && (
+            <Box paddingX="xs">
+              <Text dimColor>ยังไม่มี skill ที่คุณติดตั้งเอง</Text>
+            </Box>
+          )}
+        </Box>
+
+        {defaultNames.length > 0 && (
+          <Button key="manage" plain label="จัดการ skill ของ Claude และการตั้งค่า" onPress={() => update($, isSettingsOpen, () => true)}>
+            <Box flexDirection="row" alignItems="center" gap={2} paddingX="xs">
+              <Box flexGrow={1} flexShrink={1}>
+                <Text dimColor>
+                  skill ของ Claude {defaultNames.length} ตัว
+                  {defaultsOn === defaultNames.length ? ' เปิดอยู่ทั้งหมด' : ` เปิดอยู่ ${defaultsOn}`}
+                </Text>
+              </Box>
+              <Text bold>จัดการ ›</Text>
+            </Box>
+          </Button>
+        )}
       </Box>
     )
   })

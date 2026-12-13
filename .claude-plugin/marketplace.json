@@ -1,5 +1,5 @@
 {
   "name": "claude-skill-switch",
   "owner": { "name": "EIK-Eikaros" },
-  "plugins": [{ "name": "open-skill", "source": "./" }]
+  "plugins": [{ "name": "switch-skill", "source": "./" }]
 }
