@@ -1,0 +1,311 @@
+import { expect, test } from 'claude-code/testing'
+
+const PANE = {
+  plugin: 'open-skill',
+  component: 'Pane',
+  requestId: 'open-skill',
+  props: {
+    title: 'เปิด/ปิด Skill',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+const RUN = {
+  command: 'sk',
+  args: '',
+  origin: { kind: 'composer' },
+  presentation: { isFullscreen: false, columns: 100 },
+} as const
+
+const registered: any[] = []
+const opened: any[] = []
+const closed: any[] = []
+
+function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { context: {} }) {
+  const store = new Map<string, unknown>(Object.entries({ startMode: 'all', ...seed }))
+  on('store.get', (_: unknown, e: any) => ({ value: store.get(e.key) }))
+  on('store.set', (_: unknown, e: any) => {
+    store.set(e.key, e.value)
+    return { value: undefined }
+  })
+  on('store.delete', (_: unknown, e: any) => {
+    store.delete(e.key)
+    return { value: undefined }
+  })
+  on('store.keys', () => ({ value: [...store.keys()] }))
+  on('session.id', () => ({ value: 'S1' }))
+  on('clock.now', () => ({ value: 1000 }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('command.register', (_: unknown, e: any) => {
+    registered.push(e)
+    return { value: { command: e.name } }
+  })
+  on('ui.open', (_: unknown, e: any) => {
+    opened.push(e)
+    return { value: { isPlaced: true } }
+  })
+  on('ui.close', (_: unknown, e: any) => {
+    closed.push(e)
+    return { value: undefined }
+  })
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('command.list', () => ({
+    value: [
+      { name: 'marketing:seo-audit', description: 'ตรวจ SEO', source: 'plugin', plugin: 'marketing' },
+      { name: 'marketing:campaign-plan', description: 'แผนแคมเปญ', source: 'plugin', plugin: 'marketing' },
+      { name: 'caveman:caveman', description: 'พูดสั้น', source: 'plugin', plugin: 'caveman' },
+      { name: 'my-notes', description: 'โน้ตของฉัน', source: 'user' },
+      { name: 'anthropic-skills:pdf', description: 'PDF', source: 'plugin', plugin: 'anthropic-skills' },
+      { name: 'compact', description: 'built-in', source: 'builtin' },
+    ],
+  }))
+  on('session.usage', () => ({ value: usage }))
+  on('tool.call', () => ({ result: { ok: true } }))
+  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text, context: e.context }))
+  on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
+  return store
+}
+
+test('ปิด skill จาก UI แล้วการเรียกถูกปฏิเสธ', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ran = await $.command.run(RUN as any)
+  expect(ran.text).toMatch(/เปิดหน้าต่าง/)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'skill:my-notes' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:compact' })).toBeUndefined()
+
+  expect(await ui.find({ key: 'skill:marketing:seo-audit' })).toBeUndefined()
+  await ui.press({ key: 'group:mine:marketing' })
+  await ui.press({ key: 'skill:marketing:seo-audit' })
+  const btn = await ui.find({ key: 'skill:marketing:seo-audit' })
+  expect(btn?.text).toMatch(/ปิด/)
+
+  const denied = await $.tool.call({ tool: 'Skill', skill: 'seo-audit' })
+  expect(denied.deny).toMatch(/ถูกปิด/)
+  const allowed = await $.tool.call({ tool: 'Skill', skill: 'my-notes' })
+  expect(allowed.deny).toBeUndefined()
+
+  const prompt = await $.skill.prompt({ skill: 'marketing:seo-audit', text: 'BODY' })
+  expect(prompt.text).toMatch(/ถูกผู้ใช้ปิด/)
+
+  await ui.press({ key: 'enable-all' })
+  const again = await $.tool.call({ tool: 'Skill', skill: 'seo-audit' })
+  expect(again.deny).toBeUndefined()
+
+  await ui.press({ key: 'disable-all' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+  await ui.unmount()
+})
+
+test('ค้นหาแล้วกรองรายการ', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.input({ key: 'search', text: 'SEO' })
+  expect(await ui.find({ key: 'skill:marketing:seo-audit' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:my-notes' })).toBeUndefined()
+  await ui.unmount()
+})
+
+import { filterListing, isDefaultSkill, matchDisabled } from './register'
+
+test('ตัด skill ที่ถูกปิดออกจาก skill_listing', async () => {
+  const text = [
+    'The following skills are available:',
+    '- marketing:seo-audit: ตรวจ SEO',
+    '  บรรทัดต่อของคำอธิบาย',
+    '- my-notes: โน้ตของฉัน',
+  ].join('\n')
+  const out = filterListing(text, ['marketing:seo-audit'])
+  expect(out).not.toMatch(/seo-audit|บรรทัดต่อ/)
+  expect(out).toMatch(/my-notes/)
+  expect(matchDisabled('/seo-audit', ['marketing:seo-audit'])).toBe('marketing:seo-audit')
+  expect(matchDisabled('other:seo-audit', ['marketing:seo-audit'])).toBeUndefined()
+  expect(matchDisabled('caveman:caveman', ['caveman'])).toBe('caveman')
+})
+
+test('เลือกโหมด จำค่าล่าสุด', async ($, on) => {
+  const store = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'start:remember' })
+  await ui.press({ key: 'skill:my-notes' })
+  expect(store.get('startMode')).toBe('remember')
+  expect(store.get('disabled')).toEqual(['my-notes'])
+  await ui.press({ key: 'start:all' })
+  expect(store.get('disabled')).toBeUndefined()
+  await ui.unmount()
+})
+
+test('session ใหม่โหมดจำค่า: โหลดค่าที่จำไว้', async ($, on) => {
+  engine(on, { startMode: 'remember', disabled: ['my-notes'] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+})
+
+test('ผู้ใช้เวอร์ชันเก่าที่ติ๊กจำค่าไว้ = โหมดจำค่า', async ($, on) => {
+  const store = engine(on, { isPersistent: true, disabled: ['my-notes'] })
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+})
+
+test('session ใหม่ค่าเริ่มต้น: เปิดเฉพาะ Default By Claude', async ($, on) => {
+  const store = engine(on)
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  for (const name of ['caveman:caveman', 'marketing:seo-audit', 'my-notes']) {
+    expect((await $.tool.call({ tool: 'Skill', skill: name })).deny).toMatch(/ถูกปิด/)
+  }
+  expect((await $.tool.call({ tool: 'Skill', skill: 'anthropic-skills:pdf' })).deny).toBeUndefined()
+  // ไม่แนบหมายเหตุ เพราะตัวที่ปิดถูกตัดจากรายการตั้งแต่แรก
+  const first = await $.prompt.submit({ text: 'สวัสดี' } as any)
+  expect(first.context ?? []).toEqual([])
+  // เปิดเพิ่ม 1 ตัว: แนบหมายเหตุครั้งเดียว
+  await $.command.run(run('on caveman'))
+  const second = await $.prompt.submit({ text: 'ต่อ' } as any)
+  expect((second.context ?? []).join()).toMatch(/เปิด skill เหล่านี้เพิ่ม.*caveman:caveman/)
+  const third = await $.prompt.submit({ text: 'อีก' } as any)
+  expect(third.context ?? []).toEqual([])
+})
+
+test('แยกหน้าหลักกับโฟลเดอร์ Default By Claude', async ($, on) => {
+  engine(on, {}, {
+    context: { breakdown: { skills: { totalSkills: 2, includedSkills: 2, tokens: 2, skillFrontmatter: [
+      { name: 'code-review', source: 'bundled', tokens: 1 },
+      { name: 'video-director', source: 'userSettings', tokens: 1 },
+    ] } } },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // หน้าหลัก: ที่ติดตั้งเอง marketing เป็นกลุ่ม caveman ตัวเดียวเรียงเดี่ยว
+  expect(await ui.find({ key: 'group:mine:marketing' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:caveman:caveman' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:video-director' })).toBeDefined()
+  // โฟลเดอร์พับอยู่
+  expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeUndefined()
+  expect(await ui.find({ key: 'skill:code-review' })).toBeUndefined()
+  await ui.press({ key: 'default-folder' })
+  expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:code-review' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('จัดกลุ่มตามที่มา', async () => {
+  expect(isDefaultSkill({ name: 'code-review', description: '', source: 'plugin' })).toBe(true)
+  expect(isDefaultSkill({ name: 'anthropic-skills:pdf', description: '', source: 'plugin' })).toBe(true)
+  expect(isDefaultSkill({ name: 'video-director', description: '', source: 'userSettings' })).toBe(false)
+  expect(isDefaultSkill({ name: 'caveman:caveman', description: '', source: 'plugin' })).toBe(false)
+})
+
+test('ปุ่มปิดทั้งกลุ่ม', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'group-toggle:mine:marketing' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:campaign-plan' })).deny).toMatch(/ถูกปิด/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toBeUndefined()
+  expect((await ui.find({ key: 'group:mine:marketing' }))?.text).toMatch(/ปิด 2/)
+  await ui.press({ key: 'group-toggle:mine:marketing' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:seo-audit' })).deny).toBeUndefined()
+  await ui.unmount()
+})
+
+const BAND = { plugin: 'open-skill', component: 'AbovePrompt', props: { hasSurvey: false } } as const
+const run = (args: string) => ({ ...RUN, args }) as any
+
+test('คำสั่ง on/off/list', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run(run('off caveman'))).text).toMatch(/⬜ ปิด caveman:caveman/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toMatch(/ถูกปิด/)
+  expect((await $.command.run(run('off marketing'))).text).toMatch(/กลุ่ม marketing \(2 ตัว\)/)
+  expect((await $.command.run(run('list'))).text).toMatch(/ปิดอยู่ 3 ตัว/)
+  expect((await $.command.run(run('off nope'))).text).toMatch(/ไม่พบ/)
+  expect((await $.command.run(run('on all'))).text).toMatch(/เปิดทุกตัว/)
+  expect((await $.command.run(run('blah'))).text).toMatch(/วิธีใช้/)
+})
+
+test('แถบเหนือช่องพิมพ์', async ($, on) => {
+  engine(on)
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...BAND, surface: 'terminal' } as any)
+  expect(await ui.find({ key: 'band-manage' })).toBeUndefined()
+  await ui.unmount()
+  await $.command.run(run('off caveman my-notes'))
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    ui = await $.ui.mount({ ...BAND, surface } as any)
+    expect((await ui.find({ type: 'Text', text: /ปิดอยู่ 2 skill/ }))).toBeDefined()
+    await ui.unmount()
+  }
+  ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  await ui.press({ key: 'band-enable-all' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toBeUndefined()
+  await ui.unmount()
+})
+
+test('ค่าของ session นี้กลับมาหลัง mod โหลดใหม่', async ($, on) => {
+  const store = engine(on, { 'session:S1': { at: 1, disabled: ['caveman:caveman'] } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toMatch(/ถูกปิด/)
+  await $.command.run(run('on all'))
+  expect((store.get('session:S1') as any).disabled).toEqual([])
+})
+
+test('ไม่มีคำสั่ง /open_skill แล้ว', async ($, on) => {
+  registered.length = 0
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect(registered.map(x => x.name)).toEqual(['sk'])
+  expect(registered[0].aliases).toBeUndefined()
+})
+
+test('session ใหม่: เปิดหน้าต่างถามก่อน แล้วกดเริ่มใช้งาน', async ($, on) => {
+  opened.length = 0
+  closed.length = 0
+  const store = engine(on)
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await Promise.resolve()
+  expect(opened.some(o => o.id === 'open-skill' && o.focus === true)).toBe(true)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'welcome-start' })).toBeDefined()
+  await ui.press({ key: 'skill:caveman:caveman' })
+  await ui.press({ key: 'welcome-start' })
+  expect(closed.some(c => c.id === 'open-skill')).toBe(true)
+  expect(await ui.find({ key: 'welcome-start' })).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman:caveman' })).deny).toBeUndefined()
+  await ui.unmount()
+})
+
+test('ปิดการถาม: session ใหม่ไม่เปิดหน้าต่าง', async ($, on) => {
+  opened.length = 0
+  const store = engine(on, { askOnStart: false })
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await Promise.resolve()
+  expect(opened.length).toBe(0)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+})
+
+test('mod โหลดใหม่ไม่ถามซ้ำ', async ($, on) => {
+  opened.length = 0
+  engine(on, { 'session:S1': { at: 1, disabled: [], initial: [] } })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await Promise.resolve()
+  expect(opened.length).toBe(0)
+})
