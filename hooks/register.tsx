@@ -532,7 +532,7 @@ export const register: Register = on => {
       const answer = await runArgs($, args)
       if (answer !== undefined) return { drop: answer }
       const isPlaced = await openPane($, true)
-      return { drop: isPlaced ? 'เปิดหน้าต่าง Skill แล้ว (ไม่ได้ส่งข้อความให้ Claude)' : 'หน้าจอนี้แสดงหน้าต่างไม่ได้ ใช้ >sk list หรือ >sk on/off แทน' }
+      return { drop: isPlaced ? 'เปิดหน้าต่าง Skill แล้ว (ไม่ได้ส่งข้อความให้ Claude เพื่อลดการใช้ token)' : 'หน้าจอนี้แสดงหน้าต่างไม่ได้ ใช้ >sk list หรือ >sk on/off แทน' }
     }
     if (e.command) return next(e)
     const note = noteFor(await getDisabled($), await read($, initialOff))
