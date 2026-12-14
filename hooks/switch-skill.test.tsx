@@ -505,3 +505,19 @@ test('เปิด skill จากหน้าต่างระหว่าง 
   expect((third.context ?? []).join()).not.toMatch(/ใช้ทันที/)
   await ui.unmount()
 })
+
+test('ปิด skill ระหว่าง session: บอก Claude ให้เลิกทำตามครั้งเดียว', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'เริ่ม', origin: { kind: 'composer' } } as any)
+  await $.command.run(run('off caveman'))
+  const first = await $.prompt.submit({ text: 'ต่อ', origin: { kind: 'composer' } } as any)
+  expect((first.context ?? []).join()).toMatch(/เพิ่งปิด skill เหล่านี้: caveman:caveman.*กลับไปตอบแบบปกติ/)
+  const second = await $.prompt.submit({ text: 'อีก', origin: { kind: 'composer' } } as any)
+  expect((second.context ?? []).join()).not.toMatch(/เพิ่งปิด/)
+  // ปิดแล้วเปิดกลับก่อนส่ง: ไม่บอก
+  await $.command.run(run('off my-notes'))
+  await $.command.run(run('on my-notes'))
+  const third = await $.prompt.submit({ text: 'อีกครั้ง', origin: { kind: 'composer' } } as any)
+  expect((third.context ?? []).join()).not.toMatch(/เพิ่งปิด/)
+})

@@ -61,6 +61,8 @@ const bandDismissed = atom({ plugin: 'switch-skill', key: 'bandDismissed' } as c
 const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, '')
 // skill ที่ผู้ใช้เพิ่งเปิดจากหน้าต่าง: บอก Claude ให้เรียกใช้ในข้อความถัดไป
 const useNext = atom({ plugin: 'switch-skill', key: 'useNext' } as const, [] as string[])
+// skill ที่เพิ่งถูกปิดระหว่าง session: บอก Claude ให้เลิกทำตามในข้อความถัดไป
+const stopNext = atom({ plugin: 'switch-skill', key: 'stopNext' } as const, [] as string[])
 const lastCustom = atom({ plugin: 'switch-skill', key: 'lastCustom' } as const, [] as string[])
 type Filter = 'all' | 'on' | 'off'
 type SwitchState = 'on' | 'off' | 'mixed'
@@ -343,8 +345,12 @@ async function setDisabled(
   $: EngineInterface,
   fn: (list: readonly string[]) => string[],
 ): Promise<void> {
-  await getDisabled($) // ดึงค่าสำรองคืนก่อน ไม่ให้การกดครั้งแรกหลังโหลดใหม่ทับค่าเดิม
+  const before = await getDisabled($) // ดึงค่าสำรองคืนก่อน ไม่ให้การกดครั้งแรกหลังโหลดใหม่ทับค่าเดิม
   await update($, disabled, list => [...new Set(fn(list))].sort())
+  const after = await read($, disabled)
+  // ตัวที่เพิ่งปิด: ให้ Claude เลิกทำตาม / ตัวที่เปิดกลับก่อนส่ง: ไม่ต้องบอก
+  const newlyOff = after.filter(n => !before.includes(n))
+  await update($, stopNext, l => [...new Set([...l.filter(n => after.includes(n)), ...newlyOff])])
   await saveIfPersistent($)
 }
 
@@ -575,6 +581,15 @@ export const register: Register = on => {
       extra.push(
         `[switch-skill] ผู้ใช้เพิ่งเปิด skill เหล่านี้เพื่อใช้ทันที: ${wanted.join(', ')} ` +
           'เรียกแต่ละตัวด้วย Skill tool ก่อนตอบข้อความนี้ แล้วทำตามคำแนะนำของ skill นั้น',
+      )
+    }
+    // ปิด skill ระหว่าง session: ให้เลิกทำตามคำแนะนำที่โหลดไว้แล้ว กลับไปทำงานตามปกติ
+    const stopped = (await read($, stopNext)).filter(n => off.includes(n))
+    if ((await read($, stopNext)).length) await update($, stopNext, () => [])
+    if (stopped.length) {
+      extra.push(
+        `[switch-skill] ผู้ใช้เพิ่งปิด skill เหล่านี้: ${stopped.join(', ')} ` +
+          'ถ้าเคยโหลดหรือทำตาม skill เหล่านี้ไว้ในแชทนี้ ให้เลิกทำตามตั้งแต่ข้อความนี้ แล้วกลับไปตอบแบบปกติ',
       )
     }
     if (extra.length === 0) return next(e)
