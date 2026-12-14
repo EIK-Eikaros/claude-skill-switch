@@ -850,6 +850,7 @@ export const register: Register = on => {
     const welcome = await read($, isWelcome)
     const ask = await read($, askOnStart)
     const folderOpen = await read($, isDefaultOpen)
+    const defaultFolderOpen = folderOpen || q.length > 0
     const groupsOpen = new Set(await read($, openGroups))
     const view = (await read($, filter)) as Filter
     const settingsOpen = await read($, isSettingsOpen)
@@ -1149,25 +1150,6 @@ export const register: Register = on => {
             </Text>
           </Box>
 
-          <Box flexDirection="column">
-            <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={2} paddingX="xs" paddingBottom="xs">
-              <Text bold>{t('manage.claudeSkills')}</Text>
-              <Button
-                key="default"
-                plain
-                label={t(stateOf(defaultNames) === 'off' ? 'group.turnOnAll' : 'group.turnOffAll')}
-                onPress={() => toggleMany(defaultNames, stateOf(defaultNames) !== 'off')}
-              >
-                {switchView(stateOf(defaultNames), t('manage.claudeAll'))}
-              </Button>
-            </Box>
-            {search}
-            {emptySearch}
-            {divider('div:default:top')}
-            {entries(defaults, 'default')}
-            {divider('div:default:end')}
-          </Box>
-
           <Box flexDirection="column" gap={1} paddingX="xs">
             <Text bold>{t('preset.title')}</Text>
             {presetList.length === 0 ? (
@@ -1295,6 +1277,23 @@ export const register: Register = on => {
                 await update($, skills, () => list)
               }}
             />
+          </Box>
+
+          <Box flexDirection="column">
+            {/* skill ของ Claude เป็น folder: พับไว้ก่อน แตะชื่อเพื่อกาง สวิตช์ขวาเปิด/ปิดทั้งหมด */}
+            {groupHead('default-folder', 'default', t('manage.claudeSkills'), defaultNames, defaultFolderOpen, () =>
+              update($, isDefaultOpen, open => !open),
+              true,
+            )}
+            {defaultFolderOpen && (
+              <Box flexDirection="column" marginLeft={2}>
+                {search}
+                {emptySearch}
+                {divider('div:default:top')}
+                {entries(defaults, 'default')}
+                {divider('div:default:end')}
+              </Box>
+            )}
           </Box>
 
         </Box>

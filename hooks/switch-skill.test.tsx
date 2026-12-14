@@ -216,8 +216,17 @@ test('แยกหน้าหลักกับโฟลเดอร์ Default
   expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeUndefined()
   expect(await ui.find({ key: 'skill:code-review' })).toBeUndefined()
   await ui.press({ key: 'manage' })
+  // ในหน้า Manage: skill ของ Claude เป็น folder พับไว้ แตะเพื่อกาง
+  expect(await ui.find({ key: 'default-folder' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeUndefined()
+  await ui.press({ key: 'default-folder' })
   expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeDefined()
   expect(await ui.find({ key: 'skill:code-review' })).toBeDefined()
+  // สวิตช์ทั้ง folder
+  await ui.press({ key: 'default' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'anthropic-skills:pdf' })).deny).toMatch(/ถูกปิด/)
+  await ui.press({ key: 'default-folder' })
+  expect(await ui.find({ key: 'skill:anthropic-skills:pdf' })).toBeUndefined()
   await ui.unmount()
 })
 
