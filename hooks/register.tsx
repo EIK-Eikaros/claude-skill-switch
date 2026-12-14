@@ -59,6 +59,8 @@ const isSettingsOpen = atom({ plugin: 'switch-skill', key: 'isSettingsOpen' } as
 const bandDismissed = atom({ plugin: 'switch-skill', key: 'bandDismissed' } as const, -1)
 // ข้อความแรกของ session ใหม่ที่พักไว้ จนกว่าจะกด "เริ่มใช้งาน"
 const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, '')
+// skill ที่ผู้ใช้กด "ใช้เลย": บอก Claude ให้เรียกใช้ในข้อความถัดไป
+const useNext = atom({ plugin: 'switch-skill', key: 'useNext' } as const, [] as string[])
 const lastCustom = atom({ plugin: 'switch-skill', key: 'lastCustom' } as const, [] as string[])
 type Filter = 'all' | 'on' | 'off'
 type SwitchState = 'on' | 'off' | 'mixed'
@@ -559,10 +561,24 @@ export const register: Register = on => {
       await openPane($, true).catch(() => false)
       return { drop: 'พักข้อความไว้ก่อน: เลือก skill ในหน้าต่าง แล้วกด "เริ่มใช้งาน" ข้อความนี้จะถูกส่งให้ Claude ต่อ' }
     }
-    const note = noteFor(await getDisabled($), await read($, initialOff))
-    if (!note || note === (await read($, lastNoted))) return next(e)
-    await update($, lastNoted, () => note)
-    return next({ ...e, context: [...(e.context ?? []), note] })
+    const off = await getDisabled($)
+    const extra: string[] = []
+    const note = noteFor(off, await read($, initialOff))
+    if (note && note !== (await read($, lastNoted))) {
+      await update($, lastNoted, () => note)
+      extra.push(note)
+    }
+    // ปุ่ม "ใช้เลย": ขอให้ Claude เรียก skill ก่อนตอบข้อความนี้
+    const wanted = (await read($, useNext)).filter(n => !off.includes(n))
+    if ((await read($, useNext)).length) await update($, useNext, () => [])
+    if (wanted.length) {
+      extra.push(
+        `[switch-skill] ผู้ใช้กดปุ่ม "ใช้เลย" ให้ skill เหล่านี้: ${wanted.join(', ')} ` +
+          'เรียกแต่ละตัวด้วย Skill tool ก่อนตอบข้อความนี้ แล้วทำตามคำแนะนำของ skill นั้น',
+      )
+    }
+    if (extra.length === 0) return next(e)
+    return next({ ...e, context: [...(e.context ?? []), ...extra] })
   }).catch(($, e, next) => next(e))
 
   // แถบเหนือช่องพิมพ์: บอกว่าใช้ skill ที่ติดตั้งเองอยู่กี่ตัว ปิดแถบได้ด้วย ✕ (ขึ้นใหม่เมื่อจำนวนเปลี่ยน)
@@ -622,6 +638,7 @@ export const register: Register = on => {
 
     void view
     const shown = all.filter(s => matchesQuery(s, q))
+    const queued = await read($, useNext)
     const isFiltering = q.length > 0
     const mine = shown.filter(s => !isDefaultSkill(s))
     const defaults = shown.filter(isDefaultSkill)
@@ -674,28 +691,53 @@ export const register: Register = on => {
     // แถว: ชื่อ + คำอธิบาย ทางซ้าย, สวิตช์ชิดขวา — แตะตรงไหนก็สลับ
     const row = (skill: SkillInfo) => {
       const isOff = offSet.has(skill.name)
+      const isQueued = queued.includes(skill.name)
       const desc = skill.description.replace(/\s+/g, ' ').trim()
       return (
-        <Button
-          key={`skill:${skill.name}`}
-          label={`${isOff ? 'OFF' : 'ON'} ${skill.name}`}
-          plain
-          onPress={() => toggleMany([skill.name], !isOff)}
-        >
-          <Box flexDirection="row" alignItems="center" gap={2} paddingY="xs" paddingX="xs">
-            <Box flexDirection="column" flexGrow={1} flexShrink={1}>
-              <Text weight="medium" dimColor={isOff} wrap="truncate-end">
-                {displayName(skill)}
-              </Text>
-              {desc ? (
-                <Text size="footnote" dimColor wrap="truncate-end" maxLines={1}>
-                  {desc}
+        <Box key={`row:${skill.name}`} flexDirection="row" alignItems="center" gap={1} paddingY="xs" paddingX="xs">
+          <Box flexGrow={1} flexShrink={1}>
+            <Button
+              key={`skill:${skill.name}`}
+              label={`${isOff ? 'ปิดอยู่' : 'เปิดอยู่'} ${skill.name}`}
+              plain
+              onPress={() => toggleMany([skill.name], !isOff)}
+            >
+              <Box flexDirection="column">
+                <Text weight="medium" dimColor={isOff} wrap="truncate-end">
+                  {displayName(skill)}
                 </Text>
-              ) : null}
-            </Box>
-            {switchView(isOff ? 'off' : 'on', isOff ? 'ปิดอยู่' : 'เปิดอยู่')}
+                {desc ? (
+                  <Text size="footnote" dimColor wrap="truncate-end" maxLines={1}>
+                    {desc}
+                  </Text>
+                ) : null}
+              </Box>
+            </Button>
           </Box>
-        </Button>
+          <Button
+            key={`use:${skill.name}`}
+            plain
+            dimColor={!isQueued}
+            label={isQueued ? 'จะใช้ ✓' : 'ใช้เลย'}
+            onPress={async () => {
+              if (isQueued) {
+                await update($, useNext, l => l.filter(n => n !== skill.name))
+                return
+              }
+              if (isOff) await toggleMany([skill.name], false)
+              await update($, useNext, l => [...l, skill.name])
+              $.ui.toast(`จะให้ Claude ใช้ ${displayName(skill)} ในข้อความถัดไปของคุณ`)
+            }}
+          />
+          <Button
+            key={`switch:${skill.name}`}
+            plain
+            label={isOff ? `เปิด ${skill.name}` : `ปิด ${skill.name}`}
+            onPress={() => toggleMany([skill.name], !isOff)}
+          >
+            {switchView(isOff ? 'off' : 'on', isOff ? 'ปิดอยู่' : 'เปิดอยู่')}
+          </Button>
+        </Box>
       )
     }
 
