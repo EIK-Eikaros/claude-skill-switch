@@ -802,3 +802,32 @@ test('ครั้งแรกที่ไม่เคยจำรายกา�
   expect(await ui.find({ key: 'new-skills-close' })).toBeUndefined()
   await ui.unmount()
 })
+
+test('หน้าประวัติและสถิติ: นับการใช้ skill และเรียงตาม token', async ($, on) => {
+  const store = engine(on, {}, {
+    context: { breakdown: { skills: { totalSkills: 2, includedSkills: 2, tokens: 1300, skillFrontmatter: [
+      { name: 'code-review', source: 'bundled', tokens: 1200 },
+      { name: 'video-director', source: 'userSettings', tokens: 100 },
+    ] } } },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  // Claude โหลด skill สองครั้ง: นับไว้ในเครื่อง
+  await $.skill.prompt({ skill: 'video-director', text: 'x' } as any)
+  await $.skill.prompt({ skill: 'video-director', text: 'x' } as any)
+  expect((store.get('usage') as any)['video-director'].count).toBe(2)
+  expect((store.get('history') as any[]).length).toBe(2)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'stats' })
+  const tree = JSON.stringify(await ui.find({}))
+  expect(tree).toMatch(/ประวัติและสถิติ/)
+  expect(tree).toMatch(/ใช้ 2 ครั้ง/)
+  // เรียงตาม token: code-review (1,200) มาก่อน video-director
+  expect(tree.indexOf('stat:code-review')).toBeLessThan(tree.indexOf('stat:video-director'))
+  await ui.select({ key: 'stats-sort', value: 'count' })
+  const tree2 = JSON.stringify(await ui.find({}))
+  expect(tree2.indexOf('stat:video-director')).toBeLessThan(tree2.indexOf('stat:code-review'))
+  await ui.press({ key: 'stats-back' })
+  expect(await ui.find({ key: 'stats' })).toBeDefined()
+  await ui.unmount()
+})

@@ -34,6 +34,11 @@ declare module 'claude-code' {
       editBackup: string[]
       newSkills: string[]
       isTokenInfoOpen: boolean
+      isStatsOpen: boolean
+      statsSort: string
+      usageStats: Record<string, { count: number; last: number }>
+      usageHistory: { name: string; at: number }[]
+      statsSince: number
       stopNext: string[]
       useNext: string[]
       heldPrompt: string

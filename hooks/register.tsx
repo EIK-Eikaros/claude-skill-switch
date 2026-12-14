@@ -144,6 +144,14 @@ const editBackup = atom({ plugin: 'switch-skill', key: 'editBackup' } as const, 
 const newSkills = atom({ plugin: 'switch-skill', key: 'newSkills' } as const, [] as string[])
 // กล่องคำอธิบาย token ใต้หัวหน้าต่าง (แตะ ⓘ เพื่อเปิด/ปิด)
 const isTokenInfoOpen = atom({ plugin: 'switch-skill', key: 'isTokenInfoOpen' } as const, false)
+// หน้าประวัติและสถิติ
+type UsageStat = { count: number; last: number }
+type UsageEvent = { name: string; at: number }
+const isStatsOpen = atom({ plugin: 'switch-skill', key: 'isStatsOpen' } as const, false)
+const statsSort = atom({ plugin: 'switch-skill', key: 'statsSort' } as const, 'tokens')
+const usageStats = atom({ plugin: 'switch-skill', key: 'usageStats' } as const, {} as Record<string, UsageStat>)
+const usageHistory = atom({ plugin: 'switch-skill', key: 'usageHistory' } as const, [] as UsageEvent[])
+const statsSince = atom({ plugin: 'switch-skill', key: 'statsSince' } as const, 0)
 
 function readPresets(value: unknown): Preset[] {
   if (!Array.isArray(value)) return []
@@ -699,6 +707,62 @@ export function noteFor(off: readonly string[], initial: readonly string[]): str
 }
 
 const STORE_KNOWN = 'knownSkills'
+const STORE_USAGE = 'usage'
+const STORE_HISTORY = 'history'
+const STORE_SINCE = 'statsSince'
+const HISTORY_KEEP = 30
+
+function readUsage(value: unknown): Record<string, UsageStat> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const out: Record<string, UsageStat> = {}
+  for (const [k, v] of Object.entries(value as Record<string, any>)) {
+    if (typeof v?.count === 'number' && typeof v?.last === 'number') out[k] = { count: v.count, last: v.last }
+  }
+  return out
+}
+
+function readHistory(value: unknown): UsageEvent[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap((x: any) => (typeof x?.name === 'string' && typeof x?.at === 'number' ? [{ name: x.name, at: x.at }] : []))
+}
+
+/** โหลดสถิติจาก store เข้า state (หน้าต่างอ่านจาก state) */
+async function loadStats($: EngineInterface): Promise<void> {
+  const usage = readUsage(await $.store.get(STORE_USAGE))
+  const history = readHistory(await $.store.get(STORE_HISTORY))
+  const since = await $.store.get(STORE_SINCE)
+  await update($, usageStats, () => usage)
+  await update($, usageHistory, () => history)
+  await update($, statsSince, () => (typeof since === 'number' ? since : 0))
+}
+
+/** นับว่า skill ถูกใช้ (โหลดเนื้อหา): เก็บในเครื่อง ไม่ส่งให้ Claude */
+async function recordUse($: EngineInterface, called: string): Promise<void> {
+  const raw = called.trim().replace(/^\//, '')
+  if (!raw) return
+  const all = (await read($, skills)) as readonly SkillInfo[]
+  // ชื่อที่เรียกอาจไม่มี prefix ของ plugin: เทียบกับชื่อเต็มในรายการ
+  const name = all.find(x => x.name === raw)?.name ?? matchDisabled(raw, all.map(x => x.name)) ?? raw
+  const now = await $.clock.now()
+  const usage = readUsage(await $.store.get(STORE_USAGE))
+  const prev = usage[name]
+  usage[name] = { count: (prev?.count ?? 0) + 1, last: now }
+  const history = [{ name, at: now }, ...readHistory(await $.store.get(STORE_HISTORY))].slice(0, HISTORY_KEEP)
+  await $.store.set(STORE_USAGE, usage)
+  await $.store.set(STORE_HISTORY, history)
+  if (typeof (await $.store.get(STORE_SINCE)) !== 'number') await $.store.set(STORE_SINCE, now)
+  await loadStats($)
+}
+
+/** เวลาที่ผ่านมา เช่น "5 นาทีก่อน" */
+export function agoText(ms: number): string {
+  const min = Math.floor(Math.max(0, ms) / 60000)
+  if (min < 1) return t('time.justNow')
+  if (min < 60) return t('time.minutes', { n: min })
+  const hr = Math.floor(min / 60)
+  if (hr < 24) return t('time.hours', { n: hr })
+  return t('time.days', { n: Math.floor(hr / 24) })
+}
 
 /** skill ที่เพิ่งติดตั้ง (ไม่เคยเห็นมาก่อน): ถ้ามีชุดอยู่ แจ้งว่ายังไม่อยู่ในชุดไหน */
 async function checkNewSkills($: EngineInterface): Promise<void> {
@@ -784,6 +848,11 @@ export const register: Register = on => {
     })
     await getDisabled($)
     try {
+      await loadStats($)
+    } catch {
+      // ไม่มีสถิติ
+    }
+    try {
       await checkNewSkills($)
     } catch {
       // อ่านรายการ skill ไม่ได้: ข้ามการแจ้ง
@@ -833,6 +902,11 @@ export const register: Register = on => {
       return {
         text: t('deny.prompt', { name: hit }),
       }
+    }
+    try {
+      await recordUse($, e.skill)
+    } catch {
+      // นับไม่ได้: ไม่กระทบการใช้ skill
     }
     return next(e)
   }).catch(($, e, next) => next(e))
@@ -1276,6 +1350,91 @@ export const register: Register = on => {
       ) : null
 
     // ── หน้าจัดการ: skill ของ Claude + ตั้งค่า session ใหม่ ──
+    if (await read($, isStatsOpen)) {
+      const usage = await read($, usageStats)
+      const history = await read($, usageHistory)
+      const since = await read($, statsSince)
+      const sort = await read($, statsSort)
+      const now = await $.clock.now()
+      const shown = (all as readonly SkillInfo[]).filter(x => matchesQuery(x, q))
+      const sorted = [...shown].sort((a, b) => {
+        if (sort === 'recent') return (usage[b.name]?.last ?? 0) - (usage[a.name]?.last ?? 0) || a.name.localeCompare(b.name)
+        if (sort === 'count') return (usage[b.name]?.count ?? 0) - (usage[a.name]?.count ?? 0) || a.name.localeCompare(b.name)
+        return tokensOf(b) - tokensOf(a) || a.name.localeCompare(b.name)
+      })
+      const unusedTokens = shown
+        .filter(x => !usage[x.name] && !offSet.has(x.name))
+        .reduce((sum, x) => sum + tokensOf(x), 0)
+      return (
+        <Box flexDirection="column" gap={1}>
+          <Box flexDirection="row" alignItems="center" gap={2}>
+            <Button key="stats-back" plain label={t('manage.back')} onPress={() => update($, isStatsOpen, () => false)} />
+            <Text size="heading" weight="semibold">
+              {t('stats.title')}
+            </Text>
+          </Box>
+
+          <Box flexDirection="column" gap={1} paddingX="xs">
+            <Text bold>{t('stats.recentTitle')}</Text>
+            {history.length === 0 ? (
+              <Text dimColor>{t('stats.noHistory')}</Text>
+            ) : (
+              history.slice(0, 10).map((ev, i) => (
+                <Box key={`history:${i}`} flexDirection="row" gap={2}>
+                  <Box flexGrow={1} flexShrink={1}>
+                    <Text wrap="truncate-end">{ev.name}</Text>
+                  </Box>
+                  <Text dimColor>{agoText(now - ev.at)}</Text>
+                </Box>
+              ))
+            )}
+          </Box>
+
+          <Box flexDirection="column" gap={1} paddingX="xs">
+            <Text bold>{t('stats.allTitle')}</Text>
+            <Select
+              key="stats-sort"
+              label={t('stats.sortBy')}
+              value={sort}
+              options={[
+                { value: 'tokens', label: t('stats.sortTokens') },
+                { value: 'recent', label: t('stats.sortRecent') },
+                { value: 'count', label: t('stats.sortCount') },
+              ]}
+              onSelect={value => void update($, statsSort, () => value)}
+            />
+            {unusedTokens > 0 && <Text dimColor>{t('stats.unusedHint', { tokens: groupDigits(unusedTokens) })}</Text>}
+          </Box>
+          {search}
+          {divider('div:stats:top')}
+          {sorted.map(x => {
+            const u = usage[x.name]
+            const isOff = offSet.has(x.name)
+            return (
+              <Box key={`stat:${x.name}`} flexDirection="column" paddingX="xs">
+                <Box flexDirection="row" gap={2}>
+                  <Box flexGrow={1} flexShrink={1}>
+                    <Text wrap="truncate-end" dimColor={isOff}>
+                      {x.name}
+                      {isOff ? <Text dimColor>{`  ${t('stats.offTag')}`}</Text> : null}
+                    </Text>
+                  </Box>
+                  <Text dimColor>{t('stats.tokens', { tokens: groupDigits(tokensOf(x)) })}</Text>
+                </Box>
+                <Text dimColor size="footnote">
+                  {u ? t('stats.used', { count: u.count, ago: agoText(now - u.last) }) : t('stats.neverUsed')}
+                </Text>
+              </Box>
+            )
+          })}
+          {divider('div:stats:end')}
+          <Text dimColor size="footnote">
+            {since ? t('stats.since', { ago: agoText(now - since) }) : t('stats.sinceNone')}
+          </Text>
+        </Box>
+      )
+    }
+
     if (settingsOpen) {
       return (
         <Box flexDirection="column" gap={1}>
@@ -1491,6 +1650,9 @@ export const register: Register = on => {
           <Text dimColor>{MODE_TEXT[mode3]}</Text>
           <Button key="manage" plain label={t('main.manageLabel')} onPress={() => update($, isSettingsOpen, () => true)}>
             <Text bold>{t('main.manage')}</Text>
+          </Button>
+          <Button key="stats" plain label={t('stats.open')} onPress={() => update($, isStatsOpen, () => true)}>
+            <Text bold>{t('stats.open')}</Text>
           </Button>
           {welcome && (
             <Button key="welcome-start" variant="primary" label={t('welcome.start')} onPress={() => finishWelcome($)} />
