@@ -32,15 +32,68 @@ const lastNoted = atom({ plugin: 'switch-skill', key: 'lastNoted' } as const, ''
 const isWelcome = atom({ plugin: 'switch-skill', key: 'isWelcome' } as const, false)
 const askOnStart = atom({ plugin: 'switch-skill', key: 'askOnStart' } as const, true)
 const STORE_ASK = 'askOnStart'
-const WELCOME_TITLE = 'เลือก skill สำหรับ session นี้'
+
+// ── ภาษา: ข้อความทั้งหมดอยู่ใน locales/<code>.json (เพิ่มภาษาใหม่ได้ด้วยการเพิ่มไฟล์) ──
+type Dict = Record<string, string>
+const LOCALE_DIR = 'locales'
+const STORE_LANG = 'lang'
+const DEFAULT_LANG = 'th'
+const lang = atom({ plugin: 'switch-skill', key: 'lang' } as const, DEFAULT_LANG as string)
+let DICTS: Record<string, Dict> = {}
+let LANG = DEFAULT_LANG
+let localesLoading: Promise<void> | undefined
+
+/** อ่านไฟล์ภาษาทุกไฟล์ในโฟลเดอร์ locales ครั้งเดียว (อ่านไม่ได้: ลองใหม่ครั้งหน้า) */
+async function ensureLocales($: EngineInterface): Promise<void> {
+  if (!localesLoading) {
+    localesLoading = (async () => {
+      const dir = `${$.plugin.root}/${LOCALE_DIR}`
+      const found: Record<string, Dict> = {}
+      for (const entry of await $.fs.list(dir)) {
+        if (!entry.name.endsWith('.json')) continue
+        try {
+          const parsed = JSON.parse(await $.fs.read(`${dir}/${entry.name}`)) as unknown
+          if (parsed && typeof parsed === 'object') found[entry.name.slice(0, -5)] = parsed as Dict
+        } catch {
+          // ไฟล์ภาษาเสีย: ข้ามไฟล์นั้น
+        }
+      }
+      DICTS = found
+    })().catch(() => {
+      localesLoading = undefined
+    })
+  }
+  await localesLoading
+}
+
+/** ข้อความตามภาษาที่เลือก แทน {ชื่อ} ด้วยค่า; ไม่มีในภาษานั้นใช้ภาษาไทย แล้วค่อยใช้ชื่อคีย์ */
+export function t(key: string, vars: Record<string, string | number> = {}): string {
+  const text = DICTS[LANG]?.[key] ?? DICTS[DEFAULT_LANG]?.[key] ?? key
+  return text.replace(/\{(\w+)\}/g, (all, name: string) => (name in vars ? String(vars[name]) : all))
+}
+
+/** ภาษาที่มีให้เลือก: รหัส + ชื่อจาก "_name" ในไฟล์ */
+function languages(): { code: string; name: string }[] {
+  return Object.keys(DICTS)
+    .sort((a, b) => (a === DEFAULT_LANG ? -1 : b === DEFAULT_LANG ? 1 : a.localeCompare(b)))
+    .map(code => ({ code, name: DICTS[code]?._name ?? code }))
+}
+
+async function useLang($: EngineInterface): Promise<void> {
+  await ensureLocales($)
+  LANG = await read($, lang)
+}
+
+async function chooseLang($: EngineInterface, code: string): Promise<void> {
+  await update($, lang, () => code)
+  LANG = code
+  await $.store.set(STORE_LANG, code)
+}
 
 // session ใหม่เริ่มแบบไหน
 type StartMode = 'default-only' | 'remember' | 'all'
-const START_MODES: { id: StartMode; label: string }[] = [
-  { id: 'default-only', label: 'เปิดเฉพาะ Default By Claude' },
-  { id: 'remember', label: 'จำค่าล่าสุด' },
-  { id: 'all', label: 'เปิดทุกตัว' },
-]
+const START_MODES: StartMode[] = ['default-only', 'remember', 'all']
+const startLabel = (id: string) => t(`start.${id}`)
 const STORE_START_MODE = 'startMode'
 
 async function loadStartMode($: EngineInterface): Promise<StartMode> {
@@ -168,20 +221,19 @@ export function isDefaultSkill(skill: SkillInfo): boolean {
 }
 
 const SOURCE_LABEL: Record<string, string> = {
-  builtin: 'ระบบ',
-  'built-in': 'ระบบ',
-  bundled: 'ระบบ',
-  plugin: 'plugin',
-  user: 'ของฉัน',
-  userSettings: 'ของฉัน',
-  projectSettings: 'โปรเจกต์',
-  policySettings: 'องค์กร',
-  mcp: 'MCP',
-  syncedSkills: 'ซิงก์จาก claude.ai',
+  builtin: 'source.system',
+  'built-in': 'source.system',
+  bundled: 'source.system',
+  user: 'source.mine',
+  userSettings: 'source.mine',
+  projectSettings: 'source.project',
+  policySettings: 'source.org',
+  syncedSkills: 'source.synced',
 }
 
 function sourceLabel(skill: SkillInfo): string {
-  const label = SOURCE_LABEL[skill.source] ?? skill.source
+  const key = SOURCE_LABEL[skill.source]
+  const label = key ? t(key) : skill.source === 'mcp' ? 'MCP' : skill.source
   return skill.plugin && skill.source === 'plugin' ? `plugin: ${skill.plugin}` : label
 }
 
@@ -366,7 +418,8 @@ async function openPane($: EngineInterface, focus = false): Promise<boolean> {
   await update($, skills, () => [])
   const list = await loadSkills($)
   await update($, skills, () => list)
-  const title = (await read($, isWelcome)) ? WELCOME_TITLE : 'เปิด/ปิด Skill'
+  await useLang($)
+  const title = (await read($, isWelcome)) ? t('pane.welcomeTitle') : t('pane.title')
   const opened = await $.ui.open(focus ? { id: PANE, title, focus: true } : { id: PANE, title })
   return opened.isPlaced
 }
@@ -377,47 +430,48 @@ export function resolveTargets(
   all: readonly SkillInfo[],
 ): { names: string[]; label: string } | { error: string } {
   const w = word.trim().replace(/^\//, '').toLowerCase()
-  if (!w) return { error: 'ต้องระบุชื่อ skill, ชื่อกลุ่ม หรือ all' }
-  if (w === 'all' || w === 'ทั้งหมด') return { names: all.map(s => s.name), label: 'ทั้งหมด' }
+  if (!w) return { error: t('resolve.needName') }
+  if (w === 'all' || w === 'ทั้งหมด') return { names: all.map(s => s.name), label: t('resolve.all') }
   const exact = all.filter(s => s.name.toLowerCase() === w)
   if (exact.length) return { names: exact.map(s => s.name), label: exact[0]!.name }
   const group = all.filter(s => s.name.toLowerCase().startsWith(`${w}:`))
-  if (group.length > 1) return { names: group.map(s => s.name), label: `กลุ่ม ${w} (${group.length} ตัว)` }
+  if (group.length > 1) return { names: group.map(s => s.name), label: t('resolve.group', { name: w, count: group.length }) }
   const short = all.filter(s => shortName(s.name).toLowerCase() === w)
   if (short.length === 1) return { names: [short[0]!.name], label: short[0]!.name }
   if (group.length === 1) return { names: [group[0]!.name], label: group[0]!.name }
   if (short.length > 1) {
-    return { error: `ชื่อ "${word}" ตรงกับหลายตัว: ${short.map(s => s.name).join(', ')} — ระบุชื่อเต็ม` }
+    return { error: t('resolve.ambiguous', { word, list: short.map(s => s.name).join(', ') }) }
   }
   const near = all.filter(s => s.name.toLowerCase().includes(w)).slice(0, 5)
   return {
     error: near.length
-      ? `ไม่พบ "${word}" — หมายถึง ${near.map(s => s.name).join(', ')} หรือเปล่า?`
-      : `ไม่พบ skill หรือกลุ่มชื่อ "${word}"`,
+      ? t('resolve.didYouMean', { word, list: near.map(s => s.name).join(', ') })
+      : t('resolve.notFound', { word }),
   }
 }
 
-const HELP = [
-  'วิธีใช้ /sk',
-  '  /sk                เปิดหน้าต่าง',
-  '  /sk off <ชื่อ>       ปิด skill (ชื่อเต็ม ชื่อสั้น หรือชื่อกลุ่ม เช่น marketing)',
-  '  /sk on <ชื่อ>        เปิด skill',
-  '  /sk on all         เปิดทั้งหมด',
-  '  /sk list           ดูว่าตัวไหนปิดอยู่',
-].join('\n')
+const help = () => t('help')
 
 async function runArgs($: EngineInterface, args: string): Promise<string | undefined> {
   const [verb = '', ...rest] = args.trim().split(/\s+/)
   const action = verb.toLowerCase()
   if (!action) return undefined
-  if (action === 'help' || action === 'ช่วย') return HELP
+  if (action === 'help' || action === 'ช่วย') return help()
+  if (action === 'lang' || action === 'ภาษา') {
+    const code = (rest[0] ?? '').toLowerCase()
+    const list = languages()
+    const hit = list.find(l => l.code === code)
+    if (!hit) return t('cmd.langUnknown', { code, list: list.map(l => `${l.code} (${l.name})`).join(', ') })
+    await chooseLang($, hit.code)
+    return t('cmd.langSet', { name: hit.name })
+  }
   const off = await getDisabled($)
   if (action === 'list' || action === 'ls') {
-    return off.length ? `ปิดอยู่ ${off.length} ตัว:\n${off.map(n => `  ⬜ ${n}`).join('\n')}` : 'ตอนนี้เปิดทุกตัว'
+    return off.length ? `${t('list.off', { count: off.length })}\n${off.map(n => `  ⬜ ${n}`).join('\n')}` : t('status.allOn')
   }
   const isOn = ['on', 'enable', 'เปิด'].includes(action)
   const isOff = ['off', 'disable', 'ปิด'].includes(action)
-  if (!isOn && !isOff) return `ไม่รู้จักคำสั่ง "${verb}"\n\n${HELP}`
+  if (!isOn && !isOff) return `${t('cmd.unknown', { verb })}\n\n${help()}`
   const all = await loadSkills($)
   await update($, skills, () => all)
   const results: string[] = []
@@ -430,10 +484,10 @@ async function runArgs($: EngineInterface, args: string): Promise<string | undef
     await setDisabled($, list =>
       isOn ? list.filter(n => !found.names.includes(n)) : [...list, ...found.names],
     )
-    results.push(`${isOn ? '✅ เปิด' : '⬜ ปิด'} ${found.label}`)
+    results.push(t(isOn ? 'cmd.turnedOn' : 'cmd.turnedOff', { label: found.label }))
   }
   const now = await getDisabled($)
-  results.push(now.length ? `ตอนนี้ปิดอยู่ ${now.length} ตัว` : 'ตอนนี้เปิดทุกตัว')
+  results.push(now.length ? t('status.offCount', { count: now.length }) : t('status.allOn'))
   return results.join('\n')
 }
 
@@ -446,8 +500,8 @@ export function noteFor(off: readonly string[], initial: readonly string[]): str
   const nowOff = off.filter(n => !initial.includes(n))
   const nowOn = initial.filter(n => !offSet.has(n))
   const parts: string[] = []
-  if (nowOff.length) parts.push(`ผู้ใช้ปิด skill เหล่านี้ อย่าเรียกใช้: ${nowOff.join(', ')}`)
-  if (nowOn.length) parts.push(`ผู้ใช้เปิด skill เหล่านี้เพิ่ม เรียกใช้ด้วย Skill tool ได้แล้ว: ${nowOn.join(', ')}`)
+  if (nowOff.length) parts.push(t('note.off', { list: nowOff.join(', ') }))
+  if (nowOn.length) parts.push(t('note.on', { list: nowOn.join(', ') }))
   return parts.length ? `[switch-skill] ${parts.join(' / ')}` : ''
 }
 
@@ -460,14 +514,14 @@ async function chooseStartMode($: EngineInterface, id: StartMode): Promise<void>
   } else {
     await $.store.delete(STORE_DISABLED)
   }
-  $.ui.toast(`session ถัดไป: ${START_MODES.find(m => m.id === id)?.label ?? id}`)
+  $.ui.toast(t('toast.nextSession', { mode: startLabel(id) }))
 }
 
 async function finishWelcome($: EngineInterface): Promise<void> {
   await update($, isWelcome, () => false)
   const off = await read($, disabled)
   const total = (await read($, skills)).length
-  $.ui.toast(`เริ่ม session: เปิด ${Math.max(0, total - off.length)} ตัว ปิด ${off.length} ตัว`)
+  $.ui.toast(t('toast.started', { on: Math.max(0, total - off.length), off: off.length }))
   await $.ui.close({ id: PANE })
   // ส่งข้อความแรกที่พักไว้ต่อให้ Claude
   const held = await read($, heldPrompt)
@@ -489,10 +543,16 @@ function matchesQuery(skill: SkillInfo, q: string): boolean {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    await ensureLocales($)
+    const savedLang = await $.store.get(STORE_LANG)
+    if (typeof savedLang === 'string' && DICTS[savedLang]) {
+      await update($, lang, () => savedLang)
+      LANG = savedLang
+    }
     await $.command.register({
       name: COMMAND,
-      description: 'เปิด/ปิด skill: ไม่ใส่อะไร = เปิดหน้าต่าง, หรือ on/off/list ตามด้วยชื่อ skill หรือกลุ่ม',
-      argumentHint: '[on|off|list] [ชื่อ skill / กลุ่ม / all]',
+      description: t('cmd.description'),
+      argumentHint: t('cmd.argHint'),
     })
     await getDisabled($)
     if (await read($, isWelcome)) {
@@ -506,25 +566,27 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: COMMAND }, async ($, e) => {
+    await useLang($)
     const answer = await runArgs($, e.args)
     // ผลคำสั่งให้ผู้ใช้เห็นอย่างเดียว ไม่ส่งให้โมเดล (หมายเหตุการเปลี่ยนส่งแยกทาง prompt.submit)
     if (answer !== undefined) return { text: answer, isTextDisplayOnly: true }
     const isPlaced = await openManual($)
     const off = await getDisabled($)
     const summary = off.length
-      ? `ตอนนี้ปิดอยู่ ${off.length} ตัว: ${off.join(', ')}`
-      : 'ตอนนี้เปิดทุกตัว'
+      ? t('status.offList', { count: off.length, list: off.join(', ') })
+      : t('status.allOn')
     // เปิดหน้าต่างได้: ไม่ต้องมีข้อความในแชท
     if (isPlaced) return {}
-    return { text: `หน้าจอนี้แสดงหน้าต่างไม่ได้ — ${summary}`, isTextDisplayOnly: true }
-  }).catch(() => ({ text: "switch-skill: เปิดหน้าต่างไม่สำเร็จ ลองใหม่อีกครั้ง", isTextDisplayOnly: true as const }))
+    return { text: t('pane.noPane', { summary }), isTextDisplayOnly: true }
+  }).catch(() => ({ text: t('pane.openFailed'), isTextDisplayOnly: true as const }))
 
   // ชั้น 1: ปฏิเสธการเรียก Skill tool ของตัวที่ถูกปิด
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
+    await useLang($)
     const hit = matchDisabled(e.skill, await getDisabled($))
     if (hit) {
       return {
-        deny: `skill "${hit}" ถูกปิดไว้ใน session นี้ด้วย /sk — ห้ามเรียกใช้ และอย่าพยายามทำตามขั้นตอนของ skill นี้ด้วยวิธีอื่น ให้บอกผู้ใช้ว่าถูกปิดอยู่`,
+        deny: t('deny.tool', { name: hit }),
       }
     }
     return next(e)
@@ -532,10 +594,11 @@ export const register: Register = on => {
 
   // ชั้น 2: แทนเนื้อหา skill (ครอบคลุม /ชื่อ ที่พิมพ์เอง และการโหลดเข้า subagent)
   on('skill.prompt', async ($, e, next) => {
+    await useLang($)
     const hit = matchDisabled(e.skill, await getDisabled($))
     if (hit) {
       return {
-        text: `[switch-skill] skill "${hit}" ถูกผู้ใช้ปิดไว้ด้วย /sk จึงไม่โหลดเนื้อหา ให้แจ้งผู้ใช้ว่า skill นี้ถูกปิดอยู่ และเปิดได้อีกครั้งด้วย /sk`,
+        text: t('deny.prompt', { name: hit }),
       }
     }
     return next(e)
@@ -549,6 +612,7 @@ export const register: Register = on => {
 
   // ชั้น 4: บอกโมเดลทุก prompt ว่าตัวไหนถูกปิด (รายการเก่าที่ส่งไปแล้วยังอยู่ใน context)
   on('prompt.submit', async ($, e, next) => {
+    await useLang($)
     // ">sk ..." พิมพ์เป็นข้อความธรรมดา: ทำงานแทน /sk แล้วไม่ให้ข้อความเข้า session (ไม่ส่งให้โมเดล)
     const typed = e.command ? undefined : QUICK.exec(e.text.trim())
     if (typed) {
@@ -556,7 +620,7 @@ export const register: Register = on => {
       const answer = await runArgs($, args)
       if (answer !== undefined) return { drop: answer }
       const isPlaced = await openManual($, true)
-      return { drop: isPlaced ? 'เปิดหน้าต่าง Skill แล้ว (ไม่ได้ส่งข้อความให้ Claude เพื่อลดการใช้ token)' : 'หน้าจอนี้แสดงหน้าต่างไม่ได้ ใช้ >sk list หรือ >sk on/off แทน' }
+      return { drop: isPlaced ? t('quick.opened') : t('quick.noPane') }
     }
     if (e.command) return next(e)
     // session ใหม่ที่ยังไม่ได้เลือก skill: พักข้อความของผู้ใช้ไว้ก่อน (ไม่พักข้อความจาก plugin และที่มีไฟล์แนบ)
@@ -565,7 +629,7 @@ export const register: Register = on => {
       const text = e.text
       await update($, heldPrompt, held => (held ? `${held}\n\n${text}` : text))
       await openPane($, true).catch(() => false)
-      return { drop: 'พักข้อความไว้ก่อน: เลือก skill ในหน้าต่าง แล้วกด "เริ่มใช้งาน" ข้อความนี้จะถูกส่งให้ Claude ต่อ' }
+      return { drop: t('held.drop') }
     }
     const off = await getDisabled($)
     const extra: string[] = []
@@ -578,19 +642,13 @@ export const register: Register = on => {
     const wanted = (await read($, useNext)).filter(n => !off.includes(n))
     if ((await read($, useNext)).length) await update($, useNext, () => [])
     if (wanted.length) {
-      extra.push(
-        `[switch-skill] ผู้ใช้เพิ่งเปิด skill เหล่านี้เพื่อใช้ทันที: ${wanted.join(', ')} ` +
-          'เรียกแต่ละตัวด้วย Skill tool ก่อนตอบข้อความนี้ แล้วทำตามคำแนะนำของ skill นั้น',
-      )
+      extra.push(t('note.useNow', { list: wanted.join(', ') }))
     }
     // ปิด skill ระหว่าง session: ให้เลิกทำตามคำแนะนำที่โหลดไว้แล้ว กลับไปทำงานตามปกติ
     const stopped = (await read($, stopNext)).filter(n => off.includes(n))
     if ((await read($, stopNext)).length) await update($, stopNext, () => [])
     if (stopped.length) {
-      extra.push(
-        `[switch-skill] ผู้ใช้เพิ่งปิด skill เหล่านี้: ${stopped.join(', ')} ` +
-          'ถ้าเคยโหลดหรือทำตาม skill เหล่านี้ไว้ในแชทนี้ ให้เลิกทำตามตั้งแต่ข้อความนี้ แล้วกลับไปตอบแบบปกติ',
-      )
+      extra.push(t('note.stop', { list: stopped.join(', ') }))
     }
     if (extra.length === 0) return next(e)
     return next({ ...e, context: [...(e.context ?? []), ...extra] })
@@ -600,17 +658,21 @@ export const register: Register = on => {
   // เมนูคลิกขวา (เดสก์ท็อป): เปิดหน้าต่างโดยไม่ต้องพิมพ์ /sk จึงไม่ส่งอะไรให้โมเดล
   on('ui.render', { component: 'ContextMenu' }, async ($, e, next) => {
     const { Box, Button } = $.ui.resolve(e)
+    await ensureLocales($)
+    LANG = await read($, lang)
     const rest = await next(e)
     return (
       <Box flexDirection="column">
         {rest}
-        <Button key="open-pane" label="เปิด/ปิด Skill" onPress={() => void openManual($, true)} />
+        <Button key="open-pane" label={t('menu.open')} onPress={() => void openManual($, true)} />
       </Box>
     )
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey) return next(e)
+    await ensureLocales($)
+    LANG = await read($, lang)
     const off = await getDisabled($)
     let all = (await read($, skills)) as readonly SkillInfo[]
     // วาดอย่างเดียว เขียน state ไม่ได้: ยังไม่มีรายการก็อ่านสด ๆ
@@ -625,9 +687,7 @@ export const register: Register = on => {
     const { Box, Text, Button } = $.ui.resolve(e)
     return (
       <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
-        <Text dimColor>
-          ใช้ skill ที่ติดตั้งเอง {count} จาก {mine.length} ตัว
-        </Text>
+        <Text dimColor>{t('band.text', { count, total: mine.length })}</Text>
         <Button key="band-close" plain dimColor label="✕" onPress={() => update($, bandDismissed, () => count)} />
       </Box>
     )
@@ -639,6 +699,9 @@ export const register: Register = on => {
     const { Box, Text, Button, Input, Select } = $.ui.resolve(e)
     const table = $.ui.resolve(e)
     const Svg = 'Svg' in table ? table.Svg : undefined
+    await ensureLocales($)
+    const langCode = await read($, lang)
+    LANG = langCode
     const all = await read($, skills)
     const off = await read($, disabled)
     const q = await read($, query)
@@ -708,7 +771,7 @@ export const register: Register = on => {
       await toggleMany([name], !isOff)
       if (isOff && !welcome) {
         await update($, useNext, l => (l.includes(name) ? l : [...l, name]))
-        $.ui.toast(`เปิด ${shortName(name)} แล้ว Claude จะใช้ในข้อความถัดไปของคุณ`)
+        $.ui.toast(t('toast.useNext', { name: shortName(name) }))
       } else if (!isOff) {
         await update($, useNext, l => l.filter(n => n !== name))
       }
@@ -720,7 +783,7 @@ export const register: Register = on => {
       return (
         <Button
           key={`skill:${skill.name}`}
-          label={`${isOff ? 'ปิดอยู่' : 'เปิดอยู่'} ${skill.name}`}
+          label={`${t(isOff ? 'state.off' : 'state.on')} ${skill.name}`}
           plain
           onPress={() => toggleRow(skill.name, isOff)}
         >
@@ -735,7 +798,7 @@ export const register: Register = on => {
                 </Text>
               ) : null}
             </Box>
-            {switchView(isOff ? 'off' : 'on', isOff ? 'ปิดอยู่' : 'เปิดอยู่')}
+            {switchView(isOff ? 'off' : 'on', t(isOff ? 'state.off' : 'state.on'))}
           </Box>
         </Button>
       )
@@ -771,10 +834,10 @@ export const register: Register = on => {
           <Button
             key={toggleKey}
             plain
-            label={state === 'off' ? `เปิด${isSection ? 'ทั้งหมด' : 'ทั้งกลุ่ม'}` : `ปิด${isSection ? 'ทั้งหมด' : 'ทั้งกลุ่ม'}`}
+            label={t(state === 'off' ? (isSection ? 'group.turnOnAll' : 'group.turnOnGroup') : isSection ? 'group.turnOffAll' : 'group.turnOffGroup')}
             onPress={() => toggleMany(names, state !== 'off')}
           >
-            {switchView(state, state === 'on' ? 'เปิดอยู่ทั้งหมด' : state === 'off' ? 'ปิดอยู่ทั้งหมด' : 'เปิดอยู่บางตัว')}
+            {switchView(state, t(state === 'on' ? 'state.allOn' : state === 'off' ? 'state.allOff' : 'state.some'))}
           </Button>
         </Box>
       )
@@ -806,7 +869,6 @@ export const register: Register = on => {
     const rows = (list: readonly SkillInfo[], scopeKey: string) =>
       list.flatMap((skill, i) => [...(i > 0 ? [divider(`div:${scopeKey}:${i}`)] : []), row(skill)])
 
-    const modeLabel = START_MODES.find(m => m.id === mode)?.label ?? mode
     const mineNames = all.filter(x => !isDefaultSkill(x)).map(x => x.name)
     const defaultNames = all.filter(isDefaultSkill).map(x => x.name)
     const mineOn = mineNames.filter(n => !offSet.has(n)).length
@@ -819,9 +881,9 @@ export const register: Register = on => {
       if (mode3 === 'custom') await update($, lastCustom, () => [...offSet])
     }
     const MODE_TEXT: Record<Mode3, string> = {
-      claude: 'ใช้เฉพาะของ Claude',
-      custom: 'เลือกเอง',
-      all: 'เปิดทุกตัว',
+      claude: t('mode.claude'),
+      custom: t('mode.custom'),
+      all: t('mode.all'),
     }
     const segment = (pos: Mode3, onPress: () => unknown) => {
       const isActive = mode3 === pos
@@ -841,9 +903,9 @@ export const register: Register = on => {
     const search = (
       <Input
         key="search"
-        placeholder="ค้นหา"
+        placeholder={t('search.placeholder')}
         value={q}
-        submitLabel="ล้าง"
+        submitLabel={t('search.clear')}
         onInput={value => void update($, query, () => value)}
         onSubmit={() => void update($, query, () => '')}
       />
@@ -851,7 +913,7 @@ export const register: Register = on => {
     const emptySearch =
       q && shown.length === 0 ? (
         <Box paddingX="xs">
-          <Text dimColor>ไม่มี skill ชื่อหรือคำอธิบายตรงกับ "{q}"</Text>
+          <Text dimColor>{t('search.empty', { q })}</Text>
         </Box>
       ) : null
 
@@ -860,22 +922,22 @@ export const register: Register = on => {
       return (
         <Box flexDirection="column" gap={1}>
           <Box flexDirection="row" alignItems="center" gap={2}>
-            <Button key="back" plain label="‹ กลับ" onPress={() => update($, isSettingsOpen, () => false)} />
+            <Button key="back" plain label={t('manage.back')} onPress={() => update($, isSettingsOpen, () => false)} />
             <Text size="heading" weight="semibold">
-              จัดการ
+              {t('manage.title')}
             </Text>
           </Box>
 
           <Box flexDirection="column">
             <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={2} paddingX="xs" paddingBottom="xs">
-              <Text bold>skill ของ Claude</Text>
+              <Text bold>{t('manage.claudeSkills')}</Text>
               <Button
                 key="default"
                 plain
-                label={stateOf(defaultNames) === 'off' ? 'เปิดทั้งหมด' : 'ปิดทั้งหมด'}
+                label={t(stateOf(defaultNames) === 'off' ? 'group.turnOnAll' : 'group.turnOffAll')}
                 onPress={() => toggleMany(defaultNames, stateOf(defaultNames) !== 'off')}
               >
-                {switchView(stateOf(defaultNames), 'skill ของ Claude ทั้งหมด')}
+                {switchView(stateOf(defaultNames), t('manage.claudeAll'))}
               </Button>
             </Box>
             {search}
@@ -886,18 +948,18 @@ export const register: Register = on => {
           </Box>
 
           <Box flexDirection="column" gap={1} paddingX="xs">
-            <Text bold>session ใหม่</Text>
+            <Text bold>{t('manage.newSession')}</Text>
             <Select
               key="start-mode"
-              label="เริ่มด้วย"
+              label={t('manage.startWith')}
               value={mode}
-              options={START_MODES.map(m => ({ value: m.id, label: m.label }))}
+              options={START_MODES.map(id => ({ value: id, label: startLabel(id) }))}
               onSelect={value => void chooseStartMode($, value as StartMode)}
             />
             <Button
               key="ask-toggle"
               plain
-              label={ask ? 'ถามก่อนเริ่ม session ใหม่: เปิด' : 'ถามก่อนเริ่ม session ใหม่: ปิด'}
+              label={t(ask ? 'manage.askOn' : 'manage.askOff')}
               onPress={async () => {
                 await update($, askOnStart, () => !ask)
                 await $.store.set(STORE_ASK, !ask)
@@ -905,20 +967,31 @@ export const register: Register = on => {
             >
               <Box flexDirection="row" alignItems="center" gap={2}>
                 <Box flexGrow={1}>
-                  <Text>ให้เลือก skill ทุกครั้งที่เริ่ม session ใหม่</Text>
+                  <Text>{t('manage.askText')}</Text>
                 </Box>
-                {switchView(ask ? 'on' : 'off', ask ? 'เปิด' : 'ปิด')}
+                {switchView(ask ? 'on' : 'off', t(ask ? 'state.on' : 'state.off'))}
               </Box>
             </Button>
             <Button
               key="refresh"
               plain
               dimColor
-              label="โหลดรายการ skill ใหม่"
+              label={t('manage.refresh')}
               onPress={async () => {
                 const list = await loadSkills($)
                 await update($, skills, () => list)
               }}
+            />
+          </Box>
+
+          <Box flexDirection="column" gap={1} paddingX="xs">
+            <Text bold>{langCode === 'en' ? 'Language' : `${t('manage.language')} / Language`}</Text>
+            <Select
+              key="language"
+              label={t('manage.language')}
+              value={langCode}
+              options={languages().map(l => ({ value: l.code, label: l.name }))}
+              onSelect={value => void chooseLang($, value)}
             />
           </Box>
         </Box>
@@ -931,9 +1004,9 @@ export const register: Register = on => {
         {welcome ? (
           <Box flexDirection="column" gap={1}>
             <Text size="title" weight="semibold">
-              session นี้จะใช้ skill ไหนบ้าง
+              {t('welcome.heading')}
             </Text>
-            <Text dimColor>แตะสวิตช์เพื่อเปลี่ยน แล้วกดเริ่มใช้งาน</Text>
+            <Text dimColor>{t('welcome.hint')}</Text>
           </Box>
         ) : (
           <Box flexDirection="row" alignItems="flex-end" justifyContent="space-between" gap={2}>
@@ -941,7 +1014,7 @@ export const register: Register = on => {
               Skill
             </Text>
             <Text dimColor>
-              {all.length === 0 ? 'กำลังโหลด…' : `เปิด ${onTotal} จาก ${all.length}`}
+              {all.length === 0 ? t('main.loading') : t('main.count', { on: onTotal, total: all.length })}
             </Text>
           </Box>
         )}
@@ -955,7 +1028,7 @@ export const register: Register = on => {
             {segment('custom', async () => {
               if (mode3 === 'custom') return
               if (saved.length > 0) await setDisabled($, () => saved)
-              else $.ui.toast('ยังไม่เคยเลือกเอง แตะสวิตช์ของแต่ละ skill ด้านล่าง')
+              else $.ui.toast(t('toast.noCustom'))
             })}
             {segment('all', async () => {
               await keepCustom()
@@ -964,7 +1037,7 @@ export const register: Register = on => {
           </Box>
           <Text dimColor>{MODE_TEXT[mode3]}</Text>
           {welcome && (
-            <Button key="welcome-start" variant="primary" label="เริ่มใช้งาน" onPress={() => finishWelcome($)} />
+            <Button key="welcome-start" variant="primary" label={t('welcome.start')} onPress={() => finishWelcome($)} />
           )}
         </Box>
 
@@ -976,21 +1049,21 @@ export const register: Register = on => {
           {mine.length > 0 && divider('div:mine:end')}
           {all.length > 0 && mineNames.length === 0 && (
             <Box paddingX="xs">
-              <Text dimColor>ยังไม่มี skill ที่คุณติดตั้งเอง</Text>
+              <Text dimColor>{t('main.noMine')}</Text>
             </Box>
           )}
         </Box>
 
         {defaultNames.length > 0 && (
-          <Button key="manage" plain label="จัดการ skill ของ Claude และการตั้งค่า" onPress={() => update($, isSettingsOpen, () => true)}>
+          <Button key="manage" plain label={t('main.manageLabel')} onPress={() => update($, isSettingsOpen, () => true)}>
             <Box flexDirection="row" alignItems="center" gap={2} paddingX="xs">
               <Box flexGrow={1} flexShrink={1}>
                 <Text dimColor>
-                  skill ของ Claude {defaultNames.length} ตัว
-                  {defaultsOn === defaultNames.length ? ' เปิดอยู่ทั้งหมด' : ` เปิดอยู่ ${defaultsOn}`}
+                  {t('main.claudeCount', { count: defaultNames.length })}
+                  {defaultsOn === defaultNames.length ? t('main.claudeAllOn') : t('main.claudeSomeOn', { on: defaultsOn })}
                 </Text>
               </Box>
-              <Text bold>จัดการ ›</Text>
+              <Text bold>{t('main.manage')}</Text>
             </Box>
           </Button>
         )}

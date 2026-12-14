@@ -1,5 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
+import { LOCALES } from './locales.fixture'
+
 const PANE = {
   plugin: 'switch-skill',
   component: 'Pane',
@@ -38,6 +40,12 @@ function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { 
   })
   on('store.keys', () => ({ value: [...store.keys()] }))
   on('session.id', () => ({ value: 'S1' }))
+  // ไฟล์ภาษาใน locales/ (test อ่านไฟล์จริงไม่ได้)
+  on('fs.list', () => ({ value: Object.keys(LOCALES).map(code => ({ name: `${code}.json`, kind: 'file' })) }))
+  on('fs.read', (_: unknown, e: any) => {
+    const code = String(e.path).split('/').pop()!.replace(/\.json$/, '')
+    return { value: JSON.stringify(LOCALES[code]) }
+  })
   on('clock.now', () => ({ value: 1000 }))
   on('ui.toast', () => ({ value: undefined }))
   on('command.register', (_: unknown, e: any) => {
@@ -520,4 +528,25 @@ test('ปิด skill ระหว่าง session: บอก Claude ให้�
   await $.command.run(run('on my-notes'))
   const third = await $.prompt.submit({ text: 'อีกครั้ง', origin: { kind: 'composer' } } as any)
   expect((third.context ?? []).join()).not.toMatch(/เพิ่งปิด/)
+})
+
+test('เปลี่ยนภาษาเป็นอังกฤษ: หน้าต่าง คำสั่ง และค่าที่จำไว้', async ($, on) => {
+  const store = engine(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'manage' })
+  await ui.select({ key: 'language', value: 'en' })
+  expect(store.get('lang')).toBe('en')
+  expect((await ui.find({ key: 'back' }))?.text).toMatch(/Back/)
+  await ui.press({ key: 'back' })
+  expect((await ui.find({ key: 'manage' }))?.text).toMatch(/Manage/)
+  const ran = await $.command.run(run('off caveman'))
+  expect(ran.text).toMatch(/⬜ Off: caveman:caveman/)
+  const denied = await $.tool.call({ tool: 'Skill', skill: 'caveman' })
+  expect(String((denied as any).text ?? (denied as any).deny)).toMatch(/turned off/)
+  // คำสั่ง lang เปลี่ยนกลับเป็นไทย
+  expect((await $.command.run(run('lang th'))).text).toMatch(/ไทย/)
+  expect((await $.command.run(run('lang xx'))).text).toMatch(/en \(English\)/)
+  await ui.unmount()
 })

@@ -21,6 +21,7 @@ declare module 'claude-code' {
       isDefaultOpen: boolean
       openGroups: string[]
       lastCustom: string[]
+      lang: string
       stopNext: string[]
       useNext: string[]
       heldPrompt: string
