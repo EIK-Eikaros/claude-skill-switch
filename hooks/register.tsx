@@ -116,6 +116,74 @@ const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, 
 const useNext = atom({ plugin: 'switch-skill', key: 'useNext' } as const, [] as string[])
 // skill ที่เพิ่งถูกปิดระหว่าง session: บอก Claude ให้เลิกทำตามในข้อความถัดไป
 const stopNext = atom({ plugin: 'switch-skill', key: 'stopNext' } as const, [] as string[])
+// ── ชุด skill ที่ตั้งชื่อเอง + ชุดเริ่มต้นของแต่ละโปรเจกต์ (จำข้าม session ใน $.store) ──
+type Preset = { name: string; off: string[] }
+const STORE_PRESETS = 'presets'
+const STORE_PROJECTS = 'projectPresets'
+const PRESET_NONE = '-'
+const presets = atom({ plugin: 'switch-skill', key: 'presets' } as const, [] as Preset[])
+const projectPresets = atom({ plugin: 'switch-skill', key: 'projectPresets' } as const, {} as Record<string, string>)
+const cwd = atom({ plugin: 'switch-skill', key: 'cwd' } as const, '')
+const isNaming = atom({ plugin: 'switch-skill', key: 'isNaming' } as const, false)
+const presetDraft = atom({ plugin: 'switch-skill', key: 'presetDraft' } as const, '')
+
+function readPresets(value: unknown): Preset[] {
+  if (!Array.isArray(value)) return []
+  return value.flatMap(p => {
+    const name = typeof p?.name === 'string' ? p.name : ''
+    const off = strings(p?.off)
+    return name && off ? [{ name, off }] : []
+  })
+}
+
+function readProjects(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+}
+
+async function loadPresets($: EngineInterface): Promise<void> {
+  const list = readPresets(await $.store.get(STORE_PRESETS))
+  const projects = readProjects(await $.store.get(STORE_PROJECTS))
+  await update($, presets, () => list)
+  await update($, projectPresets, () => projects)
+}
+
+/** บันทึกสวิตช์ตอนนี้เป็นชุดชื่อ name (ชื่อซ้ำ = บันทึกทับ) */
+async function savePreset($: EngineInterface, rawName: string): Promise<boolean> {
+  const name = rawName.trim().slice(0, 40)
+  if (!name) return false
+  const off = [...(await read($, disabled))].sort()
+  const list = (await read($, presets)).filter(p => p.name !== name)
+  const next = [...list, { name, off }]
+  await update($, presets, () => next)
+  await $.store.set(STORE_PRESETS, next)
+  return true
+}
+
+async function deletePreset($: EngineInterface, name: string): Promise<void> {
+  const next = (await read($, presets)).filter(p => p.name !== name)
+  await update($, presets, () => next)
+  await $.store.set(STORE_PRESETS, next)
+  // โปรเจกต์ที่ผูกกับชุดนี้ กลับไปใช้ค่าเริ่มต้น
+  const projects = Object.fromEntries(Object.entries(await read($, projectPresets)).filter(([, v]) => v !== name))
+  await update($, projectPresets, () => projects)
+  await $.store.set(STORE_PROJECTS, projects)
+}
+
+async function setProjectPreset($: EngineInterface, name: string): Promise<void> {
+  const dir = await read($, cwd)
+  if (!dir) return
+  const projects = { ...(await read($, projectPresets)) }
+  if (name === PRESET_NONE) delete projects[dir]
+  else projects[dir] = name
+  await update($, projectPresets, () => projects)
+  await $.store.set(STORE_PROJECTS, projects)
+}
+
+function folderName(dir: string): string {
+  return dir.replace(/\/+$/, '').split('/').pop() || dir
+}
+
 const lastCustom = atom({ plugin: 'switch-skill', key: 'lastCustom' } as const, [] as string[])
 type Filter = 'all' | 'on' | 'off'
 type SwitchState = 'on' | 'off' | 'mixed'
@@ -337,13 +405,20 @@ async function restoreSession($: EngineInterface): Promise<boolean> {
   await update($, askOnStart, () => true)
   if ((await $.store.get(STORE_ASK)) === false) await update($, askOnStart, () => false)
   if (saved) {
+    await loadPresets($)
     const list = strings(saved.disabled)
     if (list && (await read($, disabled)).length === 0) await update($, disabled, () => list)
     const initial = strings(saved.initial)
     if (initial) await update($, initialOff, () => initial)
   } else {
     let list: string[] = []
-    if (mode === 'remember') {
+    await loadPresets($)
+    const dir = await read($, cwd)
+    const projectName = dir ? (await read($, projectPresets))[dir] : undefined
+    const projectSet = projectName ? (await read($, presets)).find(p => p.name === projectName) : undefined
+    if (projectSet) {
+      list = [...projectSet.off]
+    } else if (mode === 'remember') {
       list = strings(await $.store.get(STORE_DISABLED)) ?? []
     } else if (mode === 'default-only') {
       const all = await loadSkills($)
@@ -523,11 +598,20 @@ async function finishWelcome($: EngineInterface): Promise<void> {
   const total = (await read($, skills)).length
   $.ui.toast(t('toast.started', { on: Math.max(0, total - off.length), off: off.length }))
   await $.ui.close({ id: PANE })
-  // ส่งข้อความแรกที่พักไว้ต่อให้ Claude
+  // ข้อความแรกที่พักไว้: ใส่กลับในช่องพิมพ์ให้ผู้ใช้กด Enter เอง (จะเป็นข้อความของผู้ใช้จริง)
   const held = await read($, heldPrompt)
   if (held) {
     await update($, heldPrompt, () => '')
-    void $.prompt.submit({ text: held })
+    const filled = await $.prompt.fill({ text: held, mode: 'replace' }).catch(() => ({ isFilled: false, refusal: 'no_composer' as const }))
+    if (filled.isFilled) {
+      $.ui.toast(t('held.filled'))
+    } else if (filled.refusal === 'unanswered') {
+      // แอปไม่ตอบ อาจใส่ไปแล้ว: ไม่ส่งซ้ำ
+      $.ui.toast(t('held.check'))
+    } else {
+      // ใส่ช่องพิมพ์ไม่ได้ (ไม่มีช่อง มีกล่องอื่นค้าง หรือ plugin อื่นกันไว้): ส่งต่อแทน ข้อความไม่หาย
+      void $.prompt.submit({ text: held })
+    }
   }
 }
 
@@ -543,6 +627,7 @@ function matchesQuery(skill: SkillInfo, q: string): boolean {
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
+    if (e.cwd) await update($, cwd, () => e.cwd)
     await ensureLocales($)
     const savedLang = await $.store.get(STORE_LANG)
     if (typeof savedLang === 'string' && DICTS[savedLang]) {
@@ -912,6 +997,71 @@ export const register: Register = on => {
         />
       ) : null
 
+    // ชุด skill ที่ตั้งชื่อไว้: ปุ่มละชุด ชุดที่ตรงกับสวิตช์ตอนนี้เป็นปุ่มเด่น
+    const presetList = await read($, presets)
+    const naming = await read($, isNaming)
+    const draft = await read($, presetDraft)
+    const dir = await read($, cwd)
+    const projectName = dir ? (await read($, projectPresets))[dir] : undefined
+    const offKey = [...offSet].sort().join('\n')
+    const isActive = (p: Preset) => [...p.off].sort().join('\n') === offKey
+    const finishNaming = async (value: string) => {
+      if (await savePreset($, value)) $.ui.toast(t('preset.saved', { name: value.trim().slice(0, 40) }))
+      await update($, presetDraft, () => '')
+      await update($, isNaming, () => false)
+    }
+    const presetRow = (
+      <Box flexDirection="column" gap={1}>
+        <Box flexDirection="row" alignItems="center" gap={1} flexWrap="wrap">
+          {presetList.map(p => (
+            <Button
+              key={`preset:${p.name}`}
+              variant={isActive(p) ? 'primary' : 'secondary'}
+              label={p.name}
+              onPress={async () => {
+                await keepCustom()
+                await setDisabled($, () => [...p.off])
+                $.ui.toast(t('preset.applied', { name: p.name }))
+              }}
+            />
+          ))}
+          {!naming && (
+            <Button
+              key="preset-new"
+              plain
+              dimColor
+              label={t('preset.saveCurrent')}
+              onPress={() => update($, isNaming, () => true)}
+            />
+          )}
+        </Box>
+        {naming && (
+          <Box flexDirection="row" alignItems="center" gap={1}>
+            <Box flexGrow={1}>
+              <Input
+                key="preset-name"
+                placeholder={t('preset.namePlaceholder')}
+                value={draft}
+                submitLabel={t('preset.saveButton')}
+                onInput={value => void update($, presetDraft, () => value)}
+                onSubmit={value => void finishNaming(value)}
+              />
+            </Box>
+            <Button
+              key="preset-cancel"
+              plain
+              dimColor
+              label={t('preset.cancel')}
+              onPress={async () => {
+                await update($, presetDraft, () => '')
+                await update($, isNaming, () => false)
+              }}
+            />
+          </Box>
+        )}
+      </Box>
+    )
+
     const search = (
       <Input
         key="search"
@@ -958,6 +1108,54 @@ export const register: Register = on => {
             {entries(defaults, 'default')}
             {divider('div:default:end')}
           </Box>
+
+          <Box flexDirection="column" gap={1} paddingX="xs">
+            <Text bold>{t('preset.title')}</Text>
+            {presetList.length === 0 ? (
+              <Text dimColor>{t('preset.empty')}</Text>
+            ) : (
+              presetList.map(p => (
+                <Box key={`preset-row:${p.name}`} flexDirection="row" alignItems="center" gap={2}>
+                  <Box flexGrow={1} flexShrink={1}>
+                    <Text wrap="truncate-end">
+                      {p.name}
+                      <Text dimColor>   {t('preset.count', { on: Math.max(0, all.length - p.off.filter(n => all.some(x => x.name === n)).length), total: all.length })}</Text>
+                    </Text>
+                  </Box>
+                  <Button
+                    key={`preset-delete:${p.name}`}
+                    plain
+                    dimColor
+                    label={t('preset.delete')}
+                    onPress={async () => {
+                      await deletePreset($, p.name)
+                      $.ui.toast(t('preset.deleted', { name: p.name }))
+                    }}
+                  />
+                </Box>
+              ))
+            )}
+          </Box>
+
+          {dir && presetList.length > 0 && (
+            <Box flexDirection="column" gap={1} paddingX="xs">
+              <Text bold>{t('project.title', { folder: folderName(dir) })}</Text>
+              <Select
+                key="project-preset"
+                label={t('project.startWith')}
+                value={projectName && presetList.some(p => p.name === projectName) ? projectName : PRESET_NONE}
+                options={[
+                  { value: PRESET_NONE, label: t('project.none') },
+                  ...presetList.map(p => ({ value: p.name, label: p.name })),
+                ]}
+                onSelect={async value => {
+                  await setProjectPreset($, value)
+                  $.ui.toast(value === PRESET_NONE ? t('project.cleared') : t('project.set', { name: value, folder: folderName(dir) }))
+                }}
+              />
+              <Text dimColor size="footnote">{t('project.hint')}</Text>
+            </Box>
+          )}
 
           <Box flexDirection="column" gap={1} paddingX="xs">
             <Text bold>{t('manage.newSession')}</Text>
@@ -1048,6 +1246,8 @@ export const register: Register = on => {
             <Button key="welcome-start" variant="primary" label={t('welcome.start')} onPress={() => finishWelcome($)} />
           )}
         </Box>
+
+        {presetRow}
 
         <Box flexDirection="column">
           {mineNames.length > 0 && search}

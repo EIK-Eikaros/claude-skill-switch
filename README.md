@@ -10,7 +10,9 @@ A Claude Code mod that lets you turn skills on and off one at a time, and choose
 - **A three-way switch at the top:** ✳ Claude's skills only, ⊟ your custom set (the last one you chose), ☑ everything on.
 - **Search** filters as you type. "Clear" empties the box.
 - **Turn a skill on mid-session** and Claude calls it with your next message. **Turn it off** and Claude stops following it and answers normally.
-- **New sessions:** pick how they start under "Manage ›": Claude's default skills only (the default), your last choice, or everything on. The pane can open at the start of each session, and your first message waits until you press "Start".
+- **New sessions:** pick how they start under "Manage ›": Claude's default skills only (the default), your last choice, or everything on. The pane can open at the start of each session, and your first message waits until you press "Start", then comes back to the prompt box for you to send with Enter.
+- **Skill sets:** set the switches, press "+ Save as set" and name it. Each set becomes a button under the three-way switch; one press switches everything to that set. Delete sets under "Manage ›".
+- **Per-project start:** under "Manage ›", pick the set that new sessions in the current folder start with. Other folders use the default.
 - **Language:** Thai or English, from the dropdown at the top right of the pane, or `/sk lang en`. Strings live in `locales/<code>.json`; adding a file adds a language.
 
 ## Commands
@@ -71,6 +73,12 @@ mod สำหรับ Claude Code: พิมพ์ `/sk` เพื่อเป�
 - รายการ skill ที่คุณติดตั้งเอง แต่ละตัวมีสวิตช์ เปิด/ปิด plugin ที่มีหลาย skill รวมเป็น folder (มีสวิตช์ทั้งกลุ่ม)
 - "จัดการ ›" ท้ายรายการ: skill ของ Claude และการตั้งค่า session ใหม่
 
+## ชุด skill
+
+- ตั้งสวิตช์ตามต้องการ กด "+ บันทึกเป็นชุด" แล้วตั้งชื่อ (ชื่อซ้ำ = บันทึกทับ)
+- แต่ละชุดเป็นปุ่มใต้สวิตช์สามทาง กดครั้งเดียวสลับทั้งชุด ลบได้ในหน้า "จัดการ"
+- ในหน้า "จัดการ" เลือกชุดของโปรเจกต์นี้ได้: session ใหม่ในโฟลเดอร์นั้นจะเริ่มด้วยชุดนั้น โฟลเดอร์อื่นใช้ค่าเริ่มต้น
+
 ## session ใหม่เริ่มแบบไหน (เลือกในหน้า "จัดการ")
 
 - ◉ เปิดเฉพาะ Default By Claude (ค่าเริ่มต้น): skill ที่ติดตั้งเองถูกปิดตั้งแต่เริ่ม และถูกตัดออกจากรายการที่ส่งให้โมเดล
@@ -81,8 +89,8 @@ mod สำหรับ Claude Code: พิมพ์ `/sk` เพื่อเป�
 เมื่อเริ่ม session ใหม่ หน้าต่าง "เลือก skill สำหรับ session นี้" จะเปิดขึ้นเอง เลือกแล้วกด "เริ่มใช้งาน"
 (ปิดการถามได้ในหน้า "จัดการ")
 
-ข้อความแรกของ session ใหม่จะถูกพักไว้ก่อน (ยังไม่ส่งให้ Claude) จนกด "เริ่มใช้งาน" แล้วส่งต่อให้เอง
-Claude จึงเริ่มทำงานด้วยชุด skill ที่เลือกแล้ว (ข้อความที่มีรูปหรือไฟล์แนบจะส่งทันที ไม่พัก)
+ข้อความแรกของ session ใหม่จะถูกพักไว้ก่อน (ยังไม่ส่งให้ Claude) จนกด "เริ่มใช้งาน" แล้วข้อความจะกลับมาอยู่ในช่องพิมพ์
+ให้กด Enter ส่งเอง Claude จึงเริ่มทำงานด้วยชุด skill ที่เลือกแล้ว (ข้อความที่มีรูปหรือไฟล์แนบจะส่งทันที ไม่พัก)
 
 mod โหลดใหม่หรือ resume session เดิม จะได้ค่าของ session นั้นคืน ไม่ตั้งใหม่
 

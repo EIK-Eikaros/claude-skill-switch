@@ -26,6 +26,8 @@ const RUN = {
 const registered: any[] = []
 const opened: any[] = []
 const closed: any[] = []
+const fills: any[] = []
+const submits: any[] = []
 
 function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { context: {} }) {
   const store = new Map<string, unknown>(Object.entries({ startMode: 'all', askOnStart: false, ...seed }))
@@ -73,7 +75,14 @@ function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { 
   }))
   on('session.usage', () => ({ value: usage }))
   on('tool.call', () => ({ result: { ok: true } }))
-  on('prompt.submit', (_: unknown, e: any) => ({ text: e.text, context: e.context }))
+  on('prompt.submit', (_: unknown, e: any) => {
+    submits.push(e)
+    return { text: e.text, context: e.context }
+  })
+  on('prompt.fill', (_: unknown, e: any) => {
+    fills.push(e)
+    return seed.fillRefusal ? { isFilled: false, refusal: seed.fillRefusal } : { isFilled: true }
+  })
   on('skill.prompt', (_: unknown, e: any) => ({ text: e.text }))
   return store
 }
@@ -455,8 +464,13 @@ test('session ใหม่: พักข้อความแรกไว้จ�
   const held = await $.prompt.submit({ text: 'ช่วยสรุปไฟล์นี้', origin: { kind: 'composer' } } as any)
   expect((held as any).drop).toMatch(/พักข้อความไว้ก่อน/)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  fills.length = 0
+  submits.length = 0
   await ui.press({ key: 'welcome-start' })
   await ui.unmount()
+  // ข้อความกลับไปอยู่ในช่องพิมพ์ ไม่ได้ส่งในนามของ plugin
+  expect(fills.map(f => f.text)).toEqual(['ช่วยสรุปไฟล์นี้'])
+  expect(submits).toEqual([])
   // หลังเริ่มใช้งานแล้ว ข้อความไม่ถูกพักอีก
   const after = await $.prompt.submit({ text: 'ต่อ' } as any)
   expect((after as any).drop).toBeUndefined()
@@ -549,4 +563,68 @@ test('เปลี่ยนภาษาเป็นอังกฤษ: หน้
   expect((await $.command.run(run('lang th'))).text).toMatch(/ไทย/)
   expect((await $.command.run(run('lang xx'))).text).toMatch(/en \(English\)/)
   await ui.unmount()
+})
+
+test('ชุด skill: บันทึก ใช้ และลบ', async ($, on) => {
+  const store = engine(on)
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  await $.command.run(run('off marketing'))
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'preset-new' })
+  await ui.input({ key: 'preset-name', text: 'งานวิดีโอ' })
+  expect(store.get('presets')).toEqual([{ name: 'งานวิดีโอ', off: ['marketing:campaign-plan', 'marketing:seo-audit'] }])
+  // เปลี่ยนสวิตช์ แล้วกดชุดเพื่อกลับไป
+  await $.command.run(run('on all'))
+  expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:seo-audit' })).deny).toBeUndefined()
+  await ui.press({ key: 'preset:งานวิดีโอ' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:seo-audit' })).deny).toMatch(/ถูกปิด/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toBeUndefined()
+  // ลบในหน้าจัดการ
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'preset-delete:งานวิดีโอ' })
+  expect(store.get('presets')).toEqual([])
+  await ui.unmount()
+})
+
+test('ชุดของโปรเจกต์: session ใหม่ในโฟลเดอร์นั้นเริ่มด้วยชุดที่ผูกไว้', async ($, on) => {
+  const store = engine(on, { presets: [{ name: 'เว็บ', off: ['caveman:caveman'] }] })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'manage' })
+  await ui.select({ key: 'project-preset', value: 'เว็บ' })
+  expect(store.get('projectPresets')).toEqual({ '/proj': 'เว็บ' })
+  await ui.unmount()
+})
+
+test('ชุดของโปรเจกต์มาก่อนโหมดเริ่มต้น', async ($, on) => {
+  engine(on, {
+    presets: [{ name: 'เว็บ', off: ['caveman:caveman'] }],
+    projectPresets: { '/proj': 'เว็บ' },
+  })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toMatch(/ถูกปิด/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:seo-audit' })).deny).toBeUndefined()
+})
+
+test('โฟลเดอร์อื่นใช้โหมดเริ่มต้นตามเดิม', async ($, on) => {
+  engine(on, {
+    presets: [{ name: 'เว็บ', off: ['caveman:caveman'] }],
+    projectPresets: { '/proj': 'เว็บ' },
+  })
+  await $.session.start({ cwd: '/other', surface: 'desktop', isInteractive: true })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toBeUndefined()
+})
+
+test('พักข้อความแรก: ไม่มีช่องพิมพ์ให้ใส่ ส่งต่อแทน', async ($, on) => {
+  const store = engine(on, { askOnStart: true, fillRefusal: 'no_composer' })
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'สรุปให้หน่อย', origin: { kind: 'composer' } } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  submits.length = 0
+  await ui.press({ key: 'welcome-start' })
+  await ui.unmount()
+  expect(submits.map(s => s.text)).toEqual(['สรุปให้หน่อย'])
 })
