@@ -346,6 +346,14 @@ async function setDisabled(
   await saveIfPersistent($)
 }
 
+// เปิดเอง (/sk, >sk, คลิกขวา) ระหว่าง session: ไม่ใช่หน้าเริ่ม session จึงไม่มีปุ่ม "เริ่มใช้งาน"
+// เว้นแต่มีข้อความแรกพักรออยู่ ซึ่งต้องกดปุ่มนั้นเพื่อส่งต่อ
+async function openManual($: EngineInterface, focus = false): Promise<boolean> {
+  await getDisabled($)
+  if ((await read($, isWelcome)) && !(await read($, heldPrompt))) await update($, isWelcome, () => false)
+  return openPane($, focus)
+}
+
 async function openPane($: EngineInterface, focus = false): Promise<boolean> {
   await update($, skills, () => [])
   const list = await loadSkills($)
@@ -493,7 +501,7 @@ export const register: Register = on => {
     const answer = await runArgs($, e.args)
     // ผลคำสั่งให้ผู้ใช้เห็นอย่างเดียว ไม่ส่งให้โมเดล (หมายเหตุการเปลี่ยนส่งแยกทาง prompt.submit)
     if (answer !== undefined) return { text: answer, isTextDisplayOnly: true }
-    const isPlaced = await openPane($)
+    const isPlaced = await openManual($)
     const off = await getDisabled($)
     const summary = off.length
       ? `ตอนนี้ปิดอยู่ ${off.length} ตัว: ${off.join(', ')}`
@@ -539,7 +547,7 @@ export const register: Register = on => {
       const args = typed[1] ?? ''
       const answer = await runArgs($, args)
       if (answer !== undefined) return { drop: answer }
-      const isPlaced = await openPane($, true)
+      const isPlaced = await openManual($, true)
       return { drop: isPlaced ? 'เปิดหน้าต่าง Skill แล้ว (ไม่ได้ส่งข้อความให้ Claude เพื่อลดการใช้ token)' : 'หน้าจอนี้แสดงหน้าต่างไม่ได้ ใช้ >sk list หรือ >sk on/off แทน' }
     }
     if (e.command) return next(e)
@@ -565,7 +573,7 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column">
         {rest}
-        <Button key="open-pane" label="เปิด/ปิด Skill" onPress={() => void openPane($, true)} />
+        <Button key="open-pane" label="เปิด/ปิด Skill" onPress={() => void openManual($, true)} />
       </Box>
     )
   })

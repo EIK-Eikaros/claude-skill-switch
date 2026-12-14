@@ -453,3 +453,35 @@ test('session ใหม่: พักข้อความแรกไว้จ�
   const after = await $.prompt.submit({ text: 'ต่อ' } as any)
   expect((after as any).drop).toBeUndefined()
 })
+
+test('เปิดเองระหว่าง session ไม่มีปุ่ม เริ่มใช้งาน (เว้นแต่มีข้อความพักไว้)', async ($, on) => {
+  const store = engine(on, { askOnStart: true })
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  let ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'welcome-start' })).toBeDefined()
+  await ui.unmount()
+  // มีข้อความพักอยู่: เปิดเองแล้วยังต้องมีปุ่ม
+  await $.prompt.submit({ text: 'งานแรก', origin: { kind: 'composer' } } as any)
+  await $.command.run(RUN as any)
+  ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'welcome-start' })).toBeDefined()
+  await ui.press({ key: 'welcome-start' })
+  await ui.unmount()
+  // หลังเริ่มแล้ว เปิดเองไม่มีปุ่ม
+  await $.command.run(RUN as any)
+  ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'welcome-start' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('เปิดเองก่อนส่งข้อความแรก: ปิดโหมดเริ่ม session', async ($, on) => {
+  const store = engine(on, { askOnStart: true })
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'welcome-start' })).toBeUndefined()
+  await ui.unmount()
+  expect(((await $.prompt.submit({ text: 'สวัสดี', origin: { kind: 'composer' } } as any)) as any).drop).toBeUndefined()
+})
