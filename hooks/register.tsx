@@ -975,7 +975,10 @@ export const register: Register = on => {
         : t('tokens.saved', { count: offSkills.length, tokens: groupDigits(savedTokens) })
     const savedInfo =
       all.length === 0 ? null : Svg ? (
-        <Svg key="token-info" alt={savedTip} source={infoIconSvg(savedTip)} width={16} height={16} isInteractive />
+        // ชี้เมาส์ไม่ขึ้นในแอป: แตะไอคอนแล้วขึ้นเป็น toast แทน
+        <Button key="token-info" plain label={savedTip} onPress={() => $.ui.toast(savedTip)}>
+          <Svg alt={savedTip} source={infoIconSvg(savedTip)} width={16} height={16} />
+        </Button>
       ) : offSkills.length > 0 ? (
         <Text dimColor>{t('tokens.short', { tokens: groupDigits(savedTokens) })}</Text>
       ) : null

@@ -754,6 +754,8 @@ test('ⓘ บอก token ที่ประหยัดจากการปิ
   const tree = JSON.stringify(await ui.find({}))
   // ไอคอน SVG ที่มี <title> (ชี้เมาส์แล้วขึ้น) และ alt บอกจำนวน
   expect(tree).toMatch(/"type":"Svg"[^}]*<title>ปิดอยู่ 1 ตัว ประหยัดราว 1,200 token/)
+  // แตะไอคอน: ขึ้น toast
+  await ui.press({ key: 'token-info' })
   await ui.unmount()
 })
 
