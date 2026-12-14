@@ -543,9 +543,9 @@ export const register: Register = on => {
       return { drop: isPlaced ? 'เปิดหน้าต่าง Skill แล้ว (ไม่ได้ส่งข้อความให้ Claude เพื่อลดการใช้ token)' : 'หน้าจอนี้แสดงหน้าต่างไม่ได้ ใช้ >sk list หรือ >sk on/off แทน' }
     }
     if (e.command) return next(e)
-    // session ใหม่ที่ยังไม่ได้เลือก skill: พักข้อความไว้ก่อน (ไม่ใช่ข้อความจาก plugin และไม่มีไฟล์แนบ)
+    // session ใหม่ที่ยังไม่ได้เลือก skill: พักข้อความของผู้ใช้ไว้ก่อน (ไม่พักข้อความจาก plugin และที่มีไฟล์แนบ)
     await getDisabled($)
-    if ((await read($, isWelcome)) && !e.origin && !e.attachments?.length && !e.isMeta) {
+    if ((await read($, isWelcome)) && e.origin?.kind !== 'plugin' && !e.attachments?.length && !e.isMeta) {
       const text = e.text
       await update($, heldPrompt, held => (held ? `${held}\n\n${text}` : text))
       await openPane($, true).catch(() => false)

@@ -444,7 +444,7 @@ test('session ใหม่: พักข้อความแรกไว้จ�
   const store = engine(on, { askOnStart: true })
   store.delete('startMode')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  const held = await $.prompt.submit({ text: 'ช่วยสรุปไฟล์นี้' } as any)
+  const held = await $.prompt.submit({ text: 'ช่วยสรุปไฟล์นี้', origin: { kind: 'composer' } } as any)
   expect((held as any).drop).toMatch(/พักข้อความไว้ก่อน/)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'welcome-start' })
