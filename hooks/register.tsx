@@ -976,10 +976,26 @@ export const register: Register = on => {
         : t('tokens.saved', { count: offSkills.length, tokens: groupDigits(savedTokens) })
     const savedInfo =
       all.length === 0 ? null : Svg ? (
-        // ชี้เมาส์ไม่ขึ้นในแอป: แตะไอคอนเพื่อเปิด/ปิดกล่องคำอธิบายใต้หัว
-        <Button key="token-info" plain label={savedTip} onPress={() => update($, isTokenInfoOpen, open => !open)}>
-          <Svg alt={savedTip} source={infoIconSvg(savedTip)} width={16} height={16} />
-        </Button>
+        // กล่องลอยใต้ ⓘ: ขึ้นเมื่อชี้เมาส์ (hover ของ Box) หรือแตะไอคอนค้างไว้
+        <Box key="token-info-scope" flexDirection="column">
+          <Button key="token-info" plain label={savedTip} onPress={() => update($, isTokenInfoOpen, open => !open)}>
+            <Svg alt={savedTip} source={infoIconSvg(savedTip)} width={16} height={16} />
+          </Button>
+          <Box
+            position="absolute"
+            top={1.5}
+            right={0}
+            width={38}
+            {...(tokenInfoOpen ? {} : { display: 'none' as const, hover: { display: 'flex' as const } })}
+            borderStyle="round"
+            borderColor="#4a4a4a"
+            backgroundColor="#262626"
+            paddingX="sm"
+            paddingY="xs"
+          >
+            <Text color="#e6e6e6">{savedTip}</Text>
+          </Box>
+        </Box>
       ) : offSkills.length > 0 ? (
         <Text dimColor>{t('tokens.short', { tokens: groupDigits(savedTokens) })}</Text>
       ) : null
@@ -1455,13 +1471,6 @@ export const register: Register = on => {
           </Box>
         )}
 
-        {tokenInfoOpen && Svg && all.length > 0 && (
-          <Button key="token-info-hint" plain label={savedTip} onPress={() => update($, isTokenInfoOpen, () => false)}>
-            <Box borderStyle="round" borderDimColor paddingX="sm" paddingY="xs">
-              <Text dimColor>{savedTip}</Text>
-            </Box>
-          </Button>
-        )}
 
         <Box flexDirection="row" alignItems="center" gap={2} flexWrap="wrap">
           <Box flexDirection="row" gap={0}>
