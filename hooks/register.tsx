@@ -1345,6 +1345,9 @@ export const register: Register = on => {
             })}
           </Box>
           <Text dimColor>{MODE_TEXT[mode3]}</Text>
+          <Button key="manage" plain label={t('main.manageLabel')} onPress={() => update($, isSettingsOpen, () => true)}>
+            <Text bold>{t('main.manage')}</Text>
+          </Button>
           {welcome && (
             <Button key="welcome-start" variant="primary" label={t('welcome.start')} onPress={() => finishWelcome($)} />
           )}
@@ -1365,19 +1368,6 @@ export const register: Register = on => {
           )}
         </Box>
 
-        {defaultNames.length > 0 && (
-          <Button key="manage" plain label={t('main.manageLabel')} onPress={() => update($, isSettingsOpen, () => true)}>
-            <Box flexDirection="row" alignItems="center" gap={2} paddingX="xs">
-              <Box flexGrow={1} flexShrink={1}>
-                <Text dimColor>
-                  {t('main.claudeCount', { count: defaultNames.length })}
-                  {defaultsOn === defaultNames.length ? t('main.claudeAllOn') : t('main.claudeSomeOn', { on: defaultsOn })}
-                </Text>
-              </Box>
-              <Text bold>{t('main.manage')}</Text>
-            </Box>
-          </Button>
-        )}
       </Box>
     )
   })
