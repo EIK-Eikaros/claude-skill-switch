@@ -57,6 +57,8 @@ const isSettingsOpen = atom({ plugin: 'switch-skill', key: 'isSettingsOpen' } as
 // ชุดที่เลือกเองล่าสุด (ตำแหน่งกลางของสวิตช์สามทาง)
 // แถบเหนือช่องพิมพ์ถูกปิดไว้ตอนใช้ skill ของตัวเองอยู่กี่ตัว (-1 = ยังไม่ปิด) — จำนวนเปลี่ยนแล้วขึ้นใหม่
 const bandDismissed = atom({ plugin: 'switch-skill', key: 'bandDismissed' } as const, -1)
+// ข้อความแรกของ session ใหม่ที่พักไว้ จนกว่าจะกด "เริ่มใช้งาน"
+const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, '')
 const lastCustom = atom({ plugin: 'switch-skill', key: 'lastCustom' } as const, [] as string[])
 type Filter = 'all' | 'on' | 'off'
 type SwitchState = 'on' | 'off' | 'mixed'
@@ -451,6 +453,12 @@ async function finishWelcome($: EngineInterface): Promise<void> {
   const total = (await read($, skills)).length
   $.ui.toast(`เริ่ม session: เปิด ${Math.max(0, total - off.length)} ตัว ปิด ${off.length} ตัว`)
   await $.ui.close({ id: PANE })
+  // ส่งข้อความแรกที่พักไว้ต่อให้ Claude
+  const held = await read($, heldPrompt)
+  if (held) {
+    await update($, heldPrompt, () => '')
+    void $.prompt.submit({ text: held })
+  }
 }
 
 function matchesQuery(skill: SkillInfo, q: string): boolean {
@@ -535,6 +543,14 @@ export const register: Register = on => {
       return { drop: isPlaced ? 'เปิดหน้าต่าง Skill แล้ว (ไม่ได้ส่งข้อความให้ Claude เพื่อลดการใช้ token)' : 'หน้าจอนี้แสดงหน้าต่างไม่ได้ ใช้ >sk list หรือ >sk on/off แทน' }
     }
     if (e.command) return next(e)
+    // session ใหม่ที่ยังไม่ได้เลือก skill: พักข้อความไว้ก่อน (ไม่ใช่ข้อความจาก plugin และไม่มีไฟล์แนบ)
+    await getDisabled($)
+    if ((await read($, isWelcome)) && !e.origin && !e.attachments?.length && !e.isMeta) {
+      const text = e.text
+      await update($, heldPrompt, held => (held ? `${held}\n\n${text}` : text))
+      await openPane($, true).catch(() => false)
+      return { drop: 'พักข้อความไว้ก่อน: เลือก skill ในหน้าต่าง แล้วกด "เริ่มใช้งาน" ข้อความนี้จะถูกส่งให้ Claude ต่อ' }
+    }
     const note = noteFor(await getDisabled($), await read($, initialOff))
     if (!note || note === (await read($, lastNoted))) return next(e)
     await update($, lastNoted, () => note)
@@ -558,12 +574,9 @@ export const register: Register = on => {
     if (e.props.hasSurvey) return next(e)
     const off = await getDisabled($)
     let all = (await read($, skills)) as readonly SkillInfo[]
-    if (all.length === 0) {
-      all = await loadSkills($)
-      if (all.length === 0) return next(e)
-      const list = all
-      await update($, skills, () => list)
-    }
+    // วาดอย่างเดียว เขียน state ไม่ได้: ยังไม่มีรายการก็อ่านสด ๆ
+    if (all.length === 0) all = await loadSkills($)
+    if (all.length === 0) return next(e)
     const offSet = new Set(off)
     const mine = all.filter(skill => !isDefaultSkill(skill))
     const count = mine.filter(skill => !offSet.has(skill.name)).length

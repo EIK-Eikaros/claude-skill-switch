@@ -26,7 +26,7 @@ const opened: any[] = []
 const closed: any[] = []
 
 function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { context: {} }) {
-  const store = new Map<string, unknown>(Object.entries({ startMode: 'all', ...seed }))
+  const store = new Map<string, unknown>(Object.entries({ startMode: 'all', askOnStart: false, ...seed }))
   on('store.get', (_: unknown, e: any) => ({ value: store.get(e.key) }))
   on('store.set', (_: unknown, e: any) => {
     store.set(e.key, e.value)
@@ -293,7 +293,7 @@ test('ไม่มีคำสั่ง /open_skill แล้ว', async ($, on)
 test('session ใหม่: เปิดหน้าต่างถามก่อน แล้วกดเริ่มใช้งาน', async ($, on) => {
   opened.length = 0
   closed.length = 0
-  const store = engine(on)
+  const store = engine(on, { askOnStart: true })
   store.delete('startMode')
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await Promise.resolve()
@@ -438,4 +438,18 @@ test('พิมพ์ >sk ทำงานแทน /sk และไม่ส่�
   expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toMatch(/ถูกปิด/)
   const normal = await $.prompt.submit({ text: 'skip this' } as any)
   expect((normal as any).drop).toBeUndefined()
+})
+
+test('session ใหม่: พักข้อความแรกไว้จนกด เริ่มใช้งาน แล้วส่งต่อ', async ($, on) => {
+  const store = engine(on, { askOnStart: true })
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const held = await $.prompt.submit({ text: 'ช่วยสรุปไฟล์นี้' } as any)
+  expect((held as any).drop).toMatch(/พักข้อความไว้ก่อน/)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'welcome-start' })
+  await ui.unmount()
+  // หลังเริ่มใช้งานแล้ว ข้อความไม่ถูกพักอีก
+  const after = await $.prompt.submit({ text: 'ต่อ' } as any)
+  expect((after as any).drop).toBeUndefined()
 })
