@@ -1,6 +1,6 @@
 {
   "name": "switch-skill",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "คำสั่ง /sk: เปิด/ปิด skill ทีละตัว และเริ่ม session ใหม่ด้วยเฉพาะ skill ของ Anthropic",
   "author": { "name": "EIK-Eikaros" },
   "license": "MIT",

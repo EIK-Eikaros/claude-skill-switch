@@ -83,7 +83,7 @@ test('ปิด skill จาก UI แล้วการเรียกถูก
   expect(await ui.find({ key: 'skill:marketing:seo-audit' })).toBeUndefined()
   await ui.press({ key: 'group:mine:marketing' })
   await ui.press({ key: 'skill:marketing:seo-audit' })
-  const btn = await ui.find({ key: 'switch:marketing:seo-audit' })
+  const btn = await ui.find({ key: 'skill:marketing:seo-audit' })
   expect(btn?.text).toMatch(/ปิดอยู่/)
 
   const denied = await $.tool.call({ tool: 'Skill', skill: 'seo-audit' })
@@ -486,24 +486,22 @@ test('เปิดเองก่อนส่งข้อความแรก: 
   expect(((await $.prompt.submit({ text: 'สวัสดี', origin: { kind: 'composer' } } as any)) as any).drop).toBeUndefined()
 })
 
-test('ปุ่ม ใช้เลย: เปิดให้ถ้าปิดอยู่ และบอก Claude ในข้อความถัดไปครั้งเดียว', async ($, on) => {
+test('เปิด skill จากหน้าต่างระหว่าง session: Claude ใช้ในข้อความถัดไปครั้งเดียว', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
-  await $.command.run(run('off caveman'))
+  await $.command.run(run('off caveman my-notes'))
   await $.command.run(RUN as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
-  await ui.press({ key: 'use:caveman:caveman' })
-  expect((await ui.find({ key: 'use:caveman:caveman' }))?.text).toMatch(/จะใช้/)
+  await ui.press({ key: 'skill:caveman:caveman' })
   expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toBeUndefined()
   const first = await $.prompt.submit({ text: 'ทำงาน', origin: { kind: 'composer' } } as any)
-  expect((first.context ?? []).join()).toMatch(/ใช้เลย.*caveman:caveman/)
+  expect((first.context ?? []).join()).toMatch(/เพื่อใช้ทันที: caveman:caveman/)
   const second = await $.prompt.submit({ text: 'ต่อ', origin: { kind: 'composer' } } as any)
-  expect((second.context ?? []).join()).not.toMatch(/ใช้เลย/)
-  expect((await ui.find({ key: 'use:caveman:caveman' }))?.text).toMatch(/ใช้เลย/)
-  // กดซ้ำเพื่อยกเลิก
-  await ui.press({ key: 'use:my-notes' })
-  await ui.press({ key: 'use:my-notes' })
+  expect((second.context ?? []).join()).not.toMatch(/ใช้ทันที/)
+  // เปิดแล้วปิดก่อนส่ง: ไม่สั่งใช้
+  await ui.press({ key: 'skill:my-notes' })
+  await ui.press({ key: 'skill:my-notes' })
   const third = await $.prompt.submit({ text: 'อีก', origin: { kind: 'composer' } } as any)
-  expect((third.context ?? []).join()).not.toMatch(/ใช้เลย/)
+  expect((third.context ?? []).join()).not.toMatch(/ใช้ทันที/)
   await ui.unmount()
 })
