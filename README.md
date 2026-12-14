@@ -1,5 +1,66 @@
 # switch-skill
 
+A Claude Code mod that lets you turn skills on and off one at a time, and choose which skills each new session starts with.
+
+[ภาษาไทยอยู่ด้านล่าง](#ภาษาไทย)
+
+## What it does
+
+- **`/sk` opens the Skill pane.** Every skill you installed has a switch. Plugins with several skills are grouped into a folder with one switch for the whole group. Claude's own skills are under "Manage ›".
+- **A three-way switch at the top:** ✳ Claude's skills only, ⊟ your custom set (the last one you chose), ☑ everything on.
+- **Search** filters as you type. "Clear" empties the box.
+- **Turn a skill on mid-session** and Claude calls it with your next message. **Turn it off** and Claude stops following it and answers normally.
+- **New sessions:** pick how they start under "Manage ›": Claude's default skills only (the default), your last choice, or everything on. The pane can open at the start of each session, and your first message waits until you press "Start".
+- **Language:** Thai or English, from the dropdown at the top right of the pane, or `/sk lang en`. Strings live in `locales/<code>.json`; adding a file adds a language.
+
+## Commands
+
+- `/sk`: open the pane
+- `/sk off <name>`: turn a skill off (full name, short name, or a group such as `marketing`; several names are fine)
+- `/sk on <name>`, `/sk on all`: turn skills on
+- `/sk list`: see which skills are off
+- `/sk lang <th|en>`: change the language
+
+Type `>sk` instead of `/sk` (for example `>sk off caveman`) and nothing is sent to Claude, so it costs no tokens. The app shows a "A hook blocked your prompt" box with the result; that is expected. In the desktop app you can also right-click the chat and choose "Switch skills".
+
+## How it is enforced
+
+A skill cannot be removed from a running session, so the mod:
+
+1. refuses Skill tool calls for skills that are off (`tool.call`);
+2. replaces the skill's content with an "off" notice (`skill.prompt`), which also covers typing `/skill-name` and skills preloaded into subagents;
+3. removes skills that are off from the skill list sent to the model (`prompt.attachment`, `skill_listing`);
+4. adds a one-time note when you turn skills on or off mid-session (`prompt.submit`).
+
+The mod turns off skills only. A plugin's hooks keep running; remove that plugin to stop them.
+
+## Install
+
+From a shell:
+
+```
+claude plugin marketplace add EIK-Eikaros/claude-skill-switch
+claude plugin install switch-skill@claude-skill-switch --scope user
+```
+
+Restart Claude Code (in the desktop app, quit and reopen it) and type `/sk`.
+
+## Uninstall
+
+```
+claude plugin uninstall switch-skill@claude-skill-switch
+```
+
+## Tests
+
+`claude plugin test <this folder>`. Tests cannot read files, so they use `hooks/locales.fixture.ts`; after editing a locale file run `python3 scripts/sync-test-locales.py`.
+
+---
+
+<a id="ภาษาไทย"></a>
+
+# switch-skill (ภาษาไทย)
+
 mod สำหรับ Claude Code: พิมพ์ `/sk` เพื่อเปิดหน้าต่าง "เปิด/ปิด Skill" เลือกเปิดหรือปิด skill ทีละตัว
 และเลือกได้ว่า session ใหม่จะเริ่มแบบไหน
 
@@ -31,6 +92,7 @@ mod โหลดใหม่หรือ resume session เดิม จะไ�
 - `/sk off <ชื่อ>` ปิด (ชื่อเต็ม ชื่อสั้น หรือชื่อกลุ่ม เช่น `marketing`; ใส่หลายชื่อได้)
 - `/sk on <ชื่อ>` / `/sk on all` เปิด
 - `/sk list` ดูตัวที่ปิดอยู่
+- `/sk lang <th|en>` เปลี่ยนภาษา (หรือเลือกจาก dropdown มุมขวาบนของหน้าต่าง) ข้อความทั้งหมดอยู่ใน `locales/<code>.json` เพิ่มไฟล์ = เพิ่มภาษา
 
 ไม่ให้เสีย token เลย (บรรทัด `/sk` ที่พิมพ์ แอปส่งให้ Claude ทุกครั้ง ราว 30–50 token):
 

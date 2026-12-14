@@ -1,5 +1,15 @@
 {
   "name": "claude-skill-switch",
-  "owner": { "name": "EIK-Eikaros" },
-  "plugins": [{ "name": "switch-skill", "source": "./" }]
+  "owner": {
+    "name": "EIK-Eikaros"
+  },
+  "metadata": {
+    "description": "switch-skill: turn Claude Code skills on and off per session"
+  },
+  "plugins": [
+    {
+      "name": "switch-skill",
+      "source": "./"
+    }
+  ]
 }
