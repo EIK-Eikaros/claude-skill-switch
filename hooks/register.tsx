@@ -900,6 +900,18 @@ export const register: Register = on => {
       )
     }
 
+    // dropdown เลือกภาษา มุมขวาบนของหน้าหลัก
+    const langs = languages()
+    const langSelect =
+      langs.length > 1 ? (
+        <Select
+          key="language"
+          value={langCode}
+          options={langs.map(l => ({ value: l.code, label: l.name }))}
+          onSelect={value => void chooseLang($, value)}
+        />
+      ) : null
+
     const search = (
       <Input
         key="search"
@@ -984,16 +996,6 @@ export const register: Register = on => {
             />
           </Box>
 
-          <Box flexDirection="column" gap={1} paddingX="xs">
-            <Text bold>{langCode === 'en' ? 'Language' : `${t('manage.language')} / Language`}</Text>
-            <Select
-              key="language"
-              label={t('manage.language')}
-              value={langCode}
-              options={languages().map(l => ({ value: l.code, label: l.name }))}
-              onSelect={value => void chooseLang($, value)}
-            />
-          </Box>
         </Box>
       )
     }
@@ -1002,20 +1004,26 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap={1}>
         {welcome ? (
-          <Box flexDirection="column" gap={1}>
-            <Text size="title" weight="semibold">
-              {t('welcome.heading')}
-            </Text>
-            <Text dimColor>{t('welcome.hint')}</Text>
+          <Box flexDirection="row" alignItems="flex-start" justifyContent="space-between" gap={2}>
+            <Box flexDirection="column" gap={1} flexShrink={1}>
+              <Text size="title" weight="semibold">
+                {t('welcome.heading')}
+              </Text>
+              <Text dimColor>{t('welcome.hint')}</Text>
+            </Box>
+            {langSelect}
           </Box>
         ) : (
           <Box flexDirection="row" alignItems="flex-end" justifyContent="space-between" gap={2}>
             <Text size="title" weight="semibold">
               Skill
             </Text>
-            <Text dimColor>
-              {all.length === 0 ? t('main.loading') : t('main.count', { on: onTotal, total: all.length })}
-            </Text>
+            <Box flexDirection="row" alignItems="center" gap={2}>
+              <Text dimColor>
+                {all.length === 0 ? t('main.loading') : t('main.count', { on: onTotal, total: all.length })}
+              </Text>
+              {langSelect}
+            </Box>
           </Box>
         )}
 
