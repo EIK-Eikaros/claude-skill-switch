@@ -831,3 +831,21 @@ test('หน้าประวัติและสถิติ: นับกา
   expect(await ui.find({ key: 'stats' })).toBeDefined()
   await ui.unmount()
 })
+
+test('skill ของ Anthropic ที่ sync มาใน terminal นับเป็นของ Claude', async ($, on) => {
+  engine(on, {}, {
+    context: { breakdown: { skills: { totalSkills: 3, includedSkills: 3, tokens: 3, skillFrontmatter: [
+      { name: 'android-widget-builder', source: 'syncedSkills', tokens: 1 },
+      { name: 'my-synced', source: 'syncedSkills', tokens: 1 },
+      { name: 'video-director', source: 'userSettings', tokens: 1 },
+    ] } } },
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  // หน้าหลัก: ของผู้ใช้เท่านั้น
+  expect(await ui.find({ key: 'skill:video-director' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:my-synced' })).toBeDefined()
+  expect(await ui.find({ key: 'skill:android-widget-builder' })).toBeUndefined()
+  await ui.unmount()
+})

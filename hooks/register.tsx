@@ -147,6 +147,11 @@ const isTokenInfoOpen = atom({ plugin: 'switch-skill', key: 'isTokenInfoOpen' } 
 // หน้าประวัติและสถิติ
 type UsageStat = { count: number; last: number }
 type UsageEvent = { name: string; at: number }
+// ปุ่มที่มีกรอบโฟกัสอยู่ในหน้าต่าง (เทอร์มินัล) และสิ่งที่ Space ทำกับสวิตช์แต่ละตัว
+const paneFocus = atom({ plugin: 'switch-skill', key: 'paneFocus' } as const, '')
+const SPACE_ACTIONS = new Map<string, () => unknown>()
+// ชื่อ folder: Space สลับสวิตช์ของ folder แต่ Enter ยังเปิด/พับ (ไม่ใช่ "เริ่มใช้งาน")
+const FOLDER_KEYS = new Set<string>()
 const isStatsOpen = atom({ plugin: 'switch-skill', key: 'isStatsOpen' } as const, false)
 const statsSort = atom({ plugin: 'switch-skill', key: 'statsSort' } as const, 'tokens')
 const usageStats = atom({ plugin: 'switch-skill', key: 'usageStats' } as const, {} as Record<string, UsageStat>)
@@ -350,9 +355,24 @@ const DEFAULT_SOURCES = new Set(['builtin', 'built-in', 'bundled'])
 const MINE_SOURCES = new Set(['user', 'userSettings', 'projectSettings', 'policySettings', 'mcp', 'syncedSkills'])
 
 /** มาจาก Anthropic (ติดมากับ Claude Code หรือ plugin anthropic-skills) ไม่ใช่ที่ผู้ใช้ติดตั้งเอง */
+// skill ของ Anthropic ที่ terminal ดาวน์โหลดจากบัญชี claude.ai (~/.claude/skills/synced) มาในชื่อไม่มี prefix
+// แอปเดสก์ท็อปให้มาเป็น anthropic-skills:<ชื่อ> ชื่อที่เคยเห็นแบบนั้นจึงนับเป็นของ Anthropic ด้วย
+const ANTHROPIC_SYNCED = new Set([
+  'android-widget-builder', 'built-in-browser', 'chrome-browser', 'computer-use', 'consolidate-memory',
+  'deep-research', 'docs', 'docx', 'explain-usage', 'google-workspace', 'import-memory',
+  'iphone-widget-builder', 'morning', 'pdf', 'pptx', 'setup-claude', 'setup-cowork', 'skill-creator', 'xlsx',
+])
+
+/** จำชื่อ anthropic-skills:<ชื่อ> ที่เคยเห็น เพื่อจำ skill เดียวกันที่มาแบบ sync */
+export function learnAnthropicNames(names: readonly string[]): void {
+  for (const n of names) if (n.startsWith('anthropic-skills:')) ANTHROPIC_SYNCED.add(n.slice('anthropic-skills:'.length))
+}
+
 export function isDefaultSkill(skill: SkillInfo): boolean {
   if (DEFAULT_SOURCES.has(skill.source)) return true
   if (skill.name.startsWith('anthropic-skills:') || skill.plugin?.startsWith('anthropic-skills')) return true
+  // sync มาจากบัญชี (หรือได้จากรายการคำสั่งแบบ user) และชื่อตรงกับ skill ของ Anthropic
+  if ((skill.source === 'syncedSkills' || skill.source === 'user') && ANTHROPIC_SYNCED.has(skill.name)) return true
   if (MINE_SOURCES.has(skill.source)) return false
   // ไม่มีชื่อ plugin นำหน้าและไม่ได้มาจากโฟลเดอร์ของผู้ใช้ = skill ในตัวของ Claude Code
   return !skill.name.includes(':')
@@ -438,6 +458,12 @@ function infoIconSvg(tip: string): string {
 }
 
 async function loadSkills($: EngineInterface): Promise<SkillInfo[]> {
+  try {
+    const known = await $.store.get('knownSkills')
+    if (Array.isArray(known)) learnAnthropicNames(known.filter((x): x is string => typeof x === 'string'))
+  } catch {
+    // ไม่มีรายการเดิม: ใช้รายชื่อตั้งต้น
+  }
   const commands = await $.command.list()
   const byName = new Map(commands.map(c => [c.name, c]))
   const found = new Map<string, SkillInfo>()
@@ -599,7 +625,16 @@ async function openPane($: EngineInterface, focus = false): Promise<boolean> {
   await update($, skills, () => list)
   await useLang($)
   const title = (await read($, isWelcome)) ? t('pane.welcomeTitle') : t('pane.title')
-  const opened = await $.ui.open(focus ? { id: PANE, title, focus: true } : { id: PANE, title })
+  // เทอร์มินัล: เปิดแบบกล่องโต้ตอบ ลูกศรขึ้นลงเดินไปตามปุ่มได้ (Esc ปิด, toast รอจนปิดหน้าต่าง)
+  const surfaces = await $.session.surfaces().catch(() => [] as string[])
+  const isTerminal = surfaces.length > 0 && surfaces.every(x => x === 'terminal')
+  const opened = await $.ui.open(
+    isTerminal
+      ? { id: PANE, title, focus: true, closeOnEscape: true, holdToasts: true }
+      : focus
+        ? { id: PANE, title, focus: true }
+        : { id: PANE, title },
+  )
   return opened.isPlaced
 }
 
@@ -799,6 +834,22 @@ async function chooseStartMode($: EngineInterface, id: StartMode): Promise<void>
   $.ui.toast(t('toast.nextSession', { mode: startLabel(id) }))
 }
 
+/** ปุ่มคีย์บอร์ดในหน้าต่าง: true = จัดการแล้ว (ไม่ส่งต่อ) */
+export async function paneKey($: EngineInterface, key: string, shift = false): Promise<boolean> {
+  const focused = await read($, paneFocus)
+  const action = SPACE_ACTIONS.get(focused)
+  if ((key === 'space' || key === ' ') && action) {
+    await action()
+    return true
+  }
+  // หน้าเริ่ม session: Enter บนสวิตช์ (หรือไม่มีอะไรโฟกัส) = เริ่มใช้งาน ปุ่มอื่นกด Enter ได้ตามปกติ
+  if (key === 'return' && !shift && (await read($, isWelcome)) && ((action && !FOLDER_KEYS.has(focused)) || !focused)) {
+    await finishWelcome($)
+    return true
+  }
+  return false
+}
+
 async function finishWelcome($: EngineInterface): Promise<void> {
   await update($, isWelcome, () => false)
   const off = await read($, disabled)
@@ -892,6 +943,18 @@ export const register: Register = on => {
       }
     }
     return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // เทอร์มินัล: จำปุ่มที่มีกรอบโฟกัส
+  on('ui.focus', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    await update($, paneFocus, () => e.element ?? '')
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  // Space = สลับสวิตช์ที่โฟกัสอยู่; Enter บนสวิตช์ในหน้าเริ่ม session = เริ่มใช้งาน
+  on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
+    if (e.ctrl || e.meta) return next(e)
+    return (await paneKey($, e.key, !!e.shift)) ? {} : next(e)
   }).catch(($, e, next) => next(e))
 
   // ชั้น 2: แทนเนื้อหา skill (ครอบคลุม /ชื่อ ที่พิมพ์เอง และการโหลดเข้า subagent)
@@ -1017,6 +1080,13 @@ export const register: Register = on => {
     const Svg = 'Svg' in table ? table.Svg : undefined
     const fresh = await read($, newSkills)
     const tokenInfoOpen = await read($, isTokenInfoOpen)
+    // สวิตช์: Space สลับได้ (ui.key) เก็บไว้ตามชื่อปุ่ม วาดใหม่ทุกครั้ง
+    SPACE_ACTIONS.clear()
+    FOLDER_KEYS.clear()
+    const spaceable = (key: string, fn: () => unknown) => {
+      SPACE_ACTIONS.set(key, fn)
+      return fn
+    }
     await ensureLocales($)
     const langCode = await read($, lang)
     LANG = langCode
@@ -1049,7 +1119,7 @@ export const register: Register = on => {
         ? t('tokens.none')
         : t('tokens.saved', { count: offSkills.length, tokens: groupDigits(savedTokens) })
     const savedInfo =
-      all.length === 0 ? null : Svg ? (
+      all.length === 0 ? null : e.surface !== 'terminal' && Svg ? (
         // กล่องลอยใต้ ⓘ: ขึ้นเมื่อชี้เมาส์ (hover ของ Box) หรือแตะไอคอนค้างไว้
         <Box key="token-info-scope" flexDirection="column">
           <Button key="token-info" plain label={savedTip} onPress={() => update($, isTokenInfoOpen, open => !open)}>
@@ -1087,9 +1157,12 @@ export const register: Register = on => {
       canSvg && Svg ? (
         <Svg source={switchSvg(state)} alt={alt} width={34} height={20} />
       ) : (
-        <Text color={state === 'off' ? 'inactive' : 'success'}>
-          {state === 'on' ? '[● on ]' : state === 'off' ? '[ off○]' : '[ ◐  ]'}
-        </Text>
+        // เทอร์มินัล: สวิตช์แคบ ๆ ไม่ให้ถูกบีบจนขึ้นบรรทัดใหม่
+        <Box flexShrink={0}>
+          <Text color={state === 'off' ? 'inactive' : 'success'} wrap="clip">
+            {state === 'on' ? '[x]' : state === 'off' ? '[ ]' : '[-]'}
+          </Text>
+        </Box>
       )
 
     // เส้นคั่นบาง ๆ เต็มความกว้าง (ตัดส่วนเกินทิ้ง)
@@ -1137,7 +1210,7 @@ export const register: Register = on => {
           key={`skill:${skill.name}`}
           label={`${t(isOff ? 'state.off' : 'state.on')} ${skill.name}`}
           plain
-          onPress={() => toggleRow(skill.name, isOff)}
+          onPress={spaceable(`skill:${skill.name}`, () => toggleRow(skill.name, isOff))}
         >
           <Box flexDirection="row" alignItems="center" gap={2} paddingY="xs" paddingX="xs">
             <Box flexDirection="column" flexGrow={1} flexShrink={1}>
@@ -1168,6 +1241,9 @@ export const register: Register = on => {
     ) => {
       const state = stateOf(names)
       const onCount = names.filter(n => !offSet.has(n)).length
+      // Space บนชื่อ folder = สลับสวิตช์ทั้ง folder
+      SPACE_ACTIONS.set(key, () => toggleMany(names, state !== 'off'))
+      FOLDER_KEYS.add(key)
       return (
         <Box flexDirection="row" alignItems="center" gap={2} paddingY="xs" paddingX="xs">
           <Box flexGrow={1} flexShrink={1}>
@@ -1183,14 +1259,19 @@ export const register: Register = on => {
               <Text dimColor>   {onCount}/{names.length}</Text>
             </Button>
           </Box>
-          <Button
-            key={toggleKey}
-            plain
-            label={t(state === 'off' ? (isSection ? 'group.turnOnAll' : 'group.turnOnGroup') : isSection ? 'group.turnOffAll' : 'group.turnOffGroup')}
-            onPress={() => toggleMany(names, state !== 'off')}
-          >
-            {switchView(state, t(state === 'on' ? 'state.allOn' : state === 'off' ? 'state.allOff' : 'state.some'))}
-          </Button>
+          {canSvg ? (
+            <Button
+              key={toggleKey}
+              plain
+              label={t(state === 'off' ? (isSection ? 'group.turnOnAll' : 'group.turnOnGroup') : isSection ? 'group.turnOffAll' : 'group.turnOffGroup')}
+              onPress={spaceable(toggleKey, () => toggleMany(names, state !== 'off'))}
+            >
+              {switchView(state, t(state === 'on' ? 'state.allOn' : state === 'off' ? 'state.allOff' : 'state.some'))}
+            </Button>
+          ) : (
+            // เทอร์มินัล: สวิตช์ของ folder เป็นแค่ภาพ ไม่รับโฟกัส (Space บนชื่อ folder สลับแทน) Tab จึงหยุดแถวละครั้ง
+            switchView(state, t(state === 'on' ? 'state.allOn' : state === 'off' ? 'state.allOff' : 'state.some'))
+          )}
         </Box>
       )
     }
@@ -1240,7 +1321,7 @@ export const register: Register = on => {
     const segment = (pos: Mode3, onPress: () => unknown) => {
       const isActive = mode3 === pos
       return (
-        <Button key={`mode:${pos}`} plain label={MODE_TEXT[pos]} onPress={onPress}>
+        <Button key={`mode:${pos}`} plain label={MODE_TEXT[pos]} onPress={spaceable(`mode:${pos}`, onPress)}>
           {canSvg && Svg ? (
             <Svg source={segmentSvg(pos, isActive)} alt={MODE_TEXT[pos]} width={40} height={28} />
           ) : (
@@ -1617,11 +1698,13 @@ export const register: Register = on => {
           </Box>
         ) : (
           <Box flexDirection="row" alignItems="flex-end" justifyContent="space-between" gap={2}>
-            <Text size="title" weight="semibold">
-              Skill
-            </Text>
-            <Box flexDirection="row" alignItems="center" gap={2}>
-              <Text dimColor>
+            <Box flexShrink={0}>
+              <Text size="title" weight="semibold" wrap="clip">
+                Skill
+              </Text>
+            </Box>
+            <Box flexDirection="row" alignItems="center" gap={2} flexShrink={1}>
+              <Text dimColor wrap="truncate-end">
                 {all.length === 0 ? t('main.loading') : t('main.count', { on: onTotal, total: all.length })}
               </Text>
               {savedInfo}

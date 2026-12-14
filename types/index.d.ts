@@ -35,6 +35,7 @@ declare module 'claude-code' {
       newSkills: string[]
       isTokenInfoOpen: boolean
       isStatsOpen: boolean
+      paneFocus: string
       statsSort: string
       usageStats: Record<string, { count: number; last: number }>
       usageHistory: { name: string; at: number }[]
