@@ -140,6 +140,8 @@ const renameDraft = atom({ plugin: 'switch-skill', key: 'renameDraft' } as const
 // ชุดที่กำลังแก้ ('' = ไม่ได้แก้) และสวิตช์ก่อนเริ่มแก้ (ไว้คืนตอนยกเลิก)
 const editingSet = atom({ plugin: 'switch-skill', key: 'editingSet' } as const, '')
 const editBackup = atom({ plugin: 'switch-skill', key: 'editBackup' } as const, [] as string[])
+// skill ที่เพิ่งติดตั้งและยังไม่อยู่ในชุดไหน (แจ้งในหน้าหลักจนกว่าจะกด ✕)
+const newSkills = atom({ plugin: 'switch-skill', key: 'newSkills' } as const, [] as string[])
 
 function readPresets(value: unknown): Preset[] {
   if (!Array.isArray(value)) return []
@@ -397,6 +399,34 @@ export function filterListing(text: string, list: readonly string[]): string {
   return kept.join('\n')
 }
 
+/** token ที่ skill ใช้ในรายการที่ส่งให้ Claude: ค่าจริงถ้ารู้ ไม่รู้ก็ประมาณจากชื่อและคำอธิบาย */
+export function tokensOf(skill: SkillInfo): number {
+  if (typeof skill.tokens === 'number') return skill.tokens
+  return Math.ceil((skill.name.length + skill.description.length) / 4) + 4
+}
+
+/** 12345 -> "12,345" */
+export function groupDigits(n: number): string {
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+const escapeXml = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/** ไอคอน ⓘ ที่ชี้เมาส์แล้วขึ้นข้อความ (ใช้ <title> ของ SVG) */
+function infoIconSvg(tip: string): string {
+  const c = '#8a8a8a'
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">` +
+    `<title>${escapeXml(tip)}</title>` +
+    `<rect width="16" height="16" fill="transparent"/>` +
+    `<circle cx="8" cy="8" r="6.8" fill="none" stroke="${c}" stroke-width="1.3"/>` +
+    `<circle cx="8" cy="4.9" r="0.95" fill="${c}"/>` +
+    `<rect x="7.3" y="6.7" width="1.4" height="5" rx="0.7" fill="${c}"/>` +
+    `</svg>`
+  )
+}
+
 async function loadSkills($: EngineInterface): Promise<SkillInfo[]> {
   const commands = await $.command.list()
   const byName = new Map(commands.map(c => [c.name, c]))
@@ -411,6 +441,7 @@ async function loadSkills($: EngineInterface): Promise<SkillInfo[]> {
         description: cmd?.description ?? '',
         source: s.source,
         plugin: s.pluginName ?? cmd?.plugin,
+        tokens: typeof s.tokens === 'number' ? s.tokens : undefined,
       })
     }
   } catch {
@@ -603,6 +634,30 @@ async function runArgs($: EngineInterface, args: string): Promise<string | undef
     await chooseLang($, hit.code)
     return t('cmd.langSet', { name: hit.name })
   }
+  if (action === 'set' || action === 'ชุด') {
+    await loadPresets($)
+    const list = await read($, presets)
+    const want = rest.join(' ').trim()
+    if (!list.length) return t('cmd.setNone')
+    if (!want) return t('cmd.setList', { list: list.map(p => `  • ${p.name}`).join('\n') })
+    const lower = want.toLowerCase()
+    const hit =
+      list.find(p => p.name === want) ??
+      list.find(p => p.name.toLowerCase() === lower) ??
+      (() => {
+        const starts = list.filter(p => p.name.toLowerCase().startsWith(lower))
+        return starts.length === 1 ? starts[0] : undefined
+      })()
+    if (!hit) return t('cmd.setUnknown', { name: want, list: list.map(p => p.name).join(', ') })
+    let all = (await read($, skills)) as readonly SkillInfo[]
+    if (all.length === 0) {
+      all = await loadSkills($)
+      await update($, skills, () => [...all])
+    }
+    await setDisabled($, () => presetOff(hit, all.map(x => x.name)))
+    const now = await getDisabled($)
+    return t('cmd.setApplied', { name: hit.name, on: all.length - now.filter(n => all.some(x => x.name === n)).length, total: all.length })
+  }
   const off = await getDisabled($)
   if (action === 'list' || action === 'ls') {
     return off.length ? `${t('list.off', { count: off.length })}\n${off.map(n => `  ⬜ ${n}`).join('\n')}` : t('status.allOn')
@@ -641,6 +696,31 @@ export function noteFor(off: readonly string[], initial: readonly string[]): str
   if (nowOff.length) parts.push(t('note.off', { list: nowOff.join(', ') }))
   if (nowOn.length) parts.push(t('note.on', { list: nowOn.join(', ') }))
   return parts.length ? `[switch-skill] ${parts.join(' / ')}` : ''
+}
+
+const STORE_KNOWN = 'knownSkills'
+
+/** skill ที่เพิ่งติดตั้ง (ไม่เคยเห็นมาก่อน): ถ้ามีชุดอยู่ แจ้งว่ายังไม่อยู่ในชุดไหน */
+async function checkNewSkills($: EngineInterface): Promise<void> {
+  let all = (await read($, skills)) as readonly SkillInfo[]
+  if (all.length === 0) {
+    all = await loadSkills($)
+    if (all.length === 0) return
+    await update($, skills, () => [...all])
+  }
+  const names = all.map(x => x.name)
+  const raw = await $.store.get(STORE_KNOWN)
+  const known = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : undefined
+  await $.store.set(STORE_KNOWN, [...new Set([...(known ?? []), ...names])].sort())
+  if (!known) return // ครั้งแรก: จำไว้เฉย ๆ
+  const fresh = names.filter(n => !known.includes(n))
+  if (fresh.length === 0) return
+  await loadPresets($)
+  const list = await read($, presets)
+  const outside = fresh.filter(n => !list.some(p => p.on?.includes(n)))
+  if (list.length === 0 || outside.length === 0) return
+  await update($, newSkills, l => [...new Set([...l, ...outside])])
+  $.ui.toast(t('newSkills.toast', { list: outside.map(shortName).join(', ') }))
 }
 
 async function chooseStartMode($: EngineInterface, id: StartMode): Promise<void> {
@@ -703,6 +783,11 @@ export const register: Register = on => {
       argumentHint: t('cmd.argHint'),
     })
     await getDisabled($)
+    try {
+      await checkNewSkills($)
+    } catch {
+      // อ่านรายการ skill ไม่ได้: ข้ามการแจ้ง
+    }
     if (await read($, isWelcome)) {
       try {
         await openPane($, true)
@@ -853,9 +938,10 @@ export const register: Register = on => {
   // แถบเหนือช่องพิมพ์: ขึ้นเฉพาะตอนมี skill ถูกปิด
 
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const { Box, Text, Button, Input, Select } = $.ui.resolve(e)
     const table = $.ui.resolve(e)
+    const { Box, Text, Button, Input, Select } = table
     const Svg = 'Svg' in table ? table.Svg : undefined
+    const fresh = await read($, newSkills)
     await ensureLocales($)
     const langCode = await read($, lang)
     LANG = langCode
@@ -880,6 +966,19 @@ export const register: Register = on => {
     const defaults = shown.filter(isDefaultSkill)
     const offTotal = all.filter(s => offSet.has(s.name)).length
     const onTotal = all.length - offTotal
+    // token ที่ประหยัดจากการปิด skill: ชี้เมาส์ที่ ⓘ เพื่อดู (เทอร์มินัลไม่มี SVG: แสดงเป็นข้อความ)
+    const offSkills = all.filter(x => offSet.has(x.name))
+    const savedTokens = offSkills.reduce((sum, x) => sum + tokensOf(x), 0)
+    const savedTip =
+      offSkills.length === 0
+        ? t('tokens.none')
+        : t('tokens.saved', { count: offSkills.length, tokens: groupDigits(savedTokens) })
+    const savedInfo =
+      all.length === 0 ? null : Svg ? (
+        <Svg key="token-info" alt={savedTip} source={infoIconSvg(savedTip)} width={16} height={16} isInteractive />
+      ) : offSkills.length > 0 ? (
+        <Text dimColor>{t('tokens.short', { tokens: groupDigits(savedTokens) })}</Text>
+      ) : null
 
     const toggleMany = (names: readonly string[], turnOff: boolean) =>
       setDisabled($, list => (turnOff ? [...list, ...names] : list.filter(n => !names.includes(n))))
@@ -1346,6 +1445,7 @@ export const register: Register = on => {
               <Text dimColor>
                 {all.length === 0 ? t('main.loading') : t('main.count', { on: onTotal, total: all.length })}
               </Text>
+              {savedInfo}
               {langSelect}
             </Box>
           </Box>
@@ -1376,6 +1476,14 @@ export const register: Register = on => {
           )}
         </Box>
 
+        {fresh.length > 0 && !editing && (
+          <Box flexDirection="row" alignItems="center" gap={1} paddingX="xs">
+            <Box flexGrow={1} flexShrink={1}>
+              <Text dimColor>{t('newSkills.banner', { list: fresh.map(shortName).join(', ') })}</Text>
+            </Box>
+            <Button key="new-skills-close" plain dimColor label="✕" onPress={() => update($, newSkills, () => [])} />
+          </Box>
+        )}
         {editing ? (
           <Box flexDirection="row" alignItems="center" gap={1} flexWrap="wrap" paddingX="xs">
             <Box flexGrow={1} flexShrink={1}>

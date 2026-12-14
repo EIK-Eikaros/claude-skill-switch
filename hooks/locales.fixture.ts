@@ -20,9 +20,9 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "resolve.ambiguous": "\"{word}\" matches more than one skill: {list}. Use the full name.",
     "resolve.didYouMean": "No \"{word}\" found. Did you mean {list}?",
     "resolve.notFound": "No skill or group named \"{word}\"",
-    "help": "Using /sk\n  /sk                open the pane\n  /sk off <name>     turn a skill off (full name, short name, or a group such as marketing)\n  /sk on <name>      turn a skill on\n  /sk on all         turn everything on\n  /sk list           see which skills are off\n  /sk lang <th|en>   change the language",
+    "help": "Using /sk\n  /sk                open the pane\n  /sk off <name>     turn a skill off (full name, short name, or a group such as marketing)\n  /sk on <name>      turn a skill on\n  /sk on all         turn everything on\n  /sk set <set>      use a skill set\n  /sk list           see which skills are off\n  /sk lang <th|en>   change the language",
     "cmd.description": "Turn skills on or off: no arguments opens the pane, or on/off/list followed by a skill or group name",
-    "cmd.argHint": "[on|off|list|lang] [skill / group / all]",
+    "cmd.argHint": "[on|off|set|list|lang] [skill / group / all]",
     "cmd.unknown": "Unknown command \"{verb}\"",
     "cmd.turnedOn": "✅ On: {label}",
     "cmd.turnedOff": "⬜ Off: {label}",
@@ -115,7 +115,16 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "edit.save": "Save",
     "edit.cancel": "Cancel",
     "edit.saved": "Saved set \"{name}\"",
-    "edit.cancelled": "Stopped editing set \"{name}\""
+    "edit.cancelled": "Stopped editing set \"{name}\"",
+    "tokens.saved": "{count} skills off, saving about {tokens} tokens in the skill list sent to Claude with every message",
+    "tokens.none": "No skills are off. Turning skills off saves tokens in the skill list sent to Claude with every message",
+    "tokens.short": "saving ~{tokens} tokens",
+    "newSkills.toast": "New skills: {list}. Not in any set yet",
+    "newSkills.banner": "New skills: {list}. Not in any set yet. Add them under Manage › Edit",
+    "cmd.setNone": "No sets yet. Set the switches in /sk, then press \"+ Save as set\"",
+    "cmd.setList": "Your sets (type /sk set <name>):\n{list}",
+    "cmd.setUnknown": "No set named \"{name}\". Sets: {list}",
+    "cmd.setApplied": "Using set {name}: {on} of {total} on"
   },
   "th": {
     "_name": "ไทย",
@@ -137,9 +146,9 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "resolve.ambiguous": "ชื่อ \"{word}\" ตรงกับหลายตัว: {list} — ระบุชื่อเต็ม",
     "resolve.didYouMean": "ไม่พบ \"{word}\" — หมายถึง {list} หรือเปล่า?",
     "resolve.notFound": "ไม่พบ skill หรือกลุ่มชื่อ \"{word}\"",
-    "help": "วิธีใช้ /sk\n  /sk                เปิดหน้าต่าง\n  /sk off <ชื่อ>       ปิด skill (ชื่อเต็ม ชื่อสั้น หรือชื่อกลุ่ม เช่น marketing)\n  /sk on <ชื่อ>        เปิด skill\n  /sk on all         เปิดทั้งหมด\n  /sk list           ดูว่าตัวไหนปิดอยู่\n  /sk lang <th|en>   เปลี่ยนภาษา",
+    "help": "วิธีใช้ /sk\n  /sk                เปิดหน้าต่าง\n  /sk off <ชื่อ>       ปิด skill (ชื่อเต็ม ชื่อสั้น หรือชื่อกลุ่ม เช่น marketing)\n  /sk on <ชื่อ>        เปิด skill\n  /sk on all         เปิดทั้งหมด\n  /sk set <ชื่อชุด>   ใช้ชุด skill\n  /sk list           ดูว่าตัวไหนปิดอยู่\n  /sk lang <th|en>   เปลี่ยนภาษา",
     "cmd.description": "เปิด/ปิด skill: ไม่ใส่อะไร = เปิดหน้าต่าง, หรือ on/off/list ตามด้วยชื่อ skill หรือกลุ่ม",
-    "cmd.argHint": "[on|off|list|lang] [ชื่อ skill / กลุ่ม / all]",
+    "cmd.argHint": "[on|off|set|list|lang] [ชื่อ skill / กลุ่ม / all]",
     "cmd.unknown": "ไม่รู้จักคำสั่ง \"{verb}\"",
     "cmd.turnedOn": "✅ เปิด {label}",
     "cmd.turnedOff": "⬜ ปิด {label}",
@@ -232,6 +241,15 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "edit.save": "บันทึก",
     "edit.cancel": "ยกเลิก",
     "edit.saved": "บันทึกชุด \"{name}\" แล้ว",
-    "edit.cancelled": "ยกเลิกการแก้ชุด \"{name}\""
+    "edit.cancelled": "ยกเลิกการแก้ชุด \"{name}\"",
+    "tokens.saved": "ปิดอยู่ {count} ตัว ประหยัดราว {tokens} token ในรายการ skill ที่ส่งให้ Claude ทุกข้อความ",
+    "tokens.none": "ยังไม่ได้ปิด skill ไหน ปิดแล้วจะประหยัด token ในรายการ skill ที่ส่งให้ Claude ทุกข้อความ",
+    "tokens.short": "ประหยัด ~{tokens} token",
+    "newSkills.toast": "มี skill ใหม่: {list} ยังไม่อยู่ในชุดไหน",
+    "newSkills.banner": "skill ใหม่: {list} ยังไม่อยู่ในชุดไหน เพิ่มได้ที่ จัดการ › แก้ไข",
+    "cmd.setNone": "ยังไม่มีชุด ตั้งสวิตช์ในหน้าต่าง /sk แล้วกด \"+ บันทึกเป็นชุด\"",
+    "cmd.setList": "ชุดที่มี (พิมพ์ /sk set <ชื่อ>):\n{list}",
+    "cmd.setUnknown": "ไม่มีชุด \"{name}\" — มี: {list}",
+    "cmd.setApplied": "ใช้ชุด {name} แล้ว: เปิด {on} จาก {total}"
   }
 }

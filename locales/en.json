@@ -18,9 +18,9 @@
   "resolve.ambiguous": "\"{word}\" matches more than one skill: {list}. Use the full name.",
   "resolve.didYouMean": "No \"{word}\" found. Did you mean {list}?",
   "resolve.notFound": "No skill or group named \"{word}\"",
-  "help": "Using /sk\n  /sk                open the pane\n  /sk off <name>     turn a skill off (full name, short name, or a group such as marketing)\n  /sk on <name>      turn a skill on\n  /sk on all         turn everything on\n  /sk list           see which skills are off\n  /sk lang <th|en>   change the language",
+  "help": "Using /sk\n  /sk                open the pane\n  /sk off <name>     turn a skill off (full name, short name, or a group such as marketing)\n  /sk on <name>      turn a skill on\n  /sk on all         turn everything on\n  /sk set <set>      use a skill set\n  /sk list           see which skills are off\n  /sk lang <th|en>   change the language",
   "cmd.description": "Turn skills on or off: no arguments opens the pane, or on/off/list followed by a skill or group name",
-  "cmd.argHint": "[on|off|list|lang] [skill / group / all]",
+  "cmd.argHint": "[on|off|set|list|lang] [skill / group / all]",
   "cmd.unknown": "Unknown command \"{verb}\"",
   "cmd.turnedOn": "✅ On: {label}",
   "cmd.turnedOff": "⬜ Off: {label}",
@@ -113,5 +113,14 @@
   "edit.save": "Save",
   "edit.cancel": "Cancel",
   "edit.saved": "Saved set \"{name}\"",
-  "edit.cancelled": "Stopped editing set \"{name}\""
+  "edit.cancelled": "Stopped editing set \"{name}\"",
+  "tokens.saved": "{count} skills off, saving about {tokens} tokens in the skill list sent to Claude with every message",
+  "tokens.none": "No skills are off. Turning skills off saves tokens in the skill list sent to Claude with every message",
+  "tokens.short": "saving ~{tokens} tokens",
+  "newSkills.toast": "New skills: {list}. Not in any set yet",
+  "newSkills.banner": "New skills: {list}. Not in any set yet. Add them under Manage › Edit",
+  "cmd.setNone": "No sets yet. Set the switches in /sk, then press \"+ Save as set\"",
+  "cmd.setList": "Your sets (type /sk set <name>):\n{list}",
+  "cmd.setUnknown": "No set named \"{name}\". Sets: {list}",
+  "cmd.setApplied": "Using set {name}: {on} of {total} on"
 }

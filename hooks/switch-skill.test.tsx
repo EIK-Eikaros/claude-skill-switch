@@ -739,3 +739,56 @@ test('แก้ skill ในชุด: บันทึกทับ หรือ�
   expect(await ui.find({ key: 'edit-save' })).toBeUndefined()
   await ui.unmount()
 })
+
+test('ⓘ บอก token ที่ประหยัดจากการปิด skill', async ($, on) => {
+  engine(on, {}, {
+    context: { breakdown: { skills: { totalSkills: 2, includedSkills: 2, tokens: 1300, skillFrontmatter: [
+      { name: 'code-review', source: 'bundled', tokens: 1200 },
+      { name: 'video-director', source: 'userSettings', tokens: 100 },
+    ] } } },
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(run('off code-review'))
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const tree = JSON.stringify(await ui.find({}))
+  // ไอคอน SVG ที่มี <title> (ชี้เมาส์แล้วขึ้น) และ alt บอกจำนวน
+  expect(tree).toMatch(/"type":"Svg"[^}]*<title>ปิดอยู่ 1 ตัว ประหยัดราว 1,200 token/)
+  await ui.unmount()
+})
+
+test('>sk set ใช้ชุดตามชื่อ', async ($, on) => {
+  engine(on, { presets: [{ name: 'งานวิดีโอ', on: ['caveman:caveman'] }] })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  expect((await $.command.run(run('set'))).text).toMatch(/งานวิดีโอ/)
+  expect((await $.command.run(run('set ไม่มี'))).text).toMatch(/ไม่มีชุด/)
+  expect((await $.command.run(run('set งาน'))).text).toMatch(/ใช้ชุด งานวิดีโอ แล้ว/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+})
+
+test('แจ้ง skill ใหม่ที่ยังไม่อยู่ในชุดไหน', async ($, on) => {
+  const store = engine(on, {
+    presets: [{ name: 'วิดีโอ', on: ['caveman:caveman'] }],
+    knownSkills: ['caveman:caveman', 'anthropic-skills:pdf'],
+  })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  expect(store.get('knownSkills') as string[]).toContain('my-notes')
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const close = await ui.find({ key: 'new-skills-close' })
+  expect(close).toBeDefined()
+  await ui.press({ key: 'new-skills-close' })
+  expect(await ui.find({ key: 'new-skills-close' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('ครั้งแรกที่ไม่เคยจำรายการ skill: ไม่แจ้ง', async ($, on) => {
+  const store = engine(on, { presets: [{ name: 'วิดีโอ', on: ['caveman:caveman'] }] })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  expect(Array.isArray(store.get('knownSkills'))).toBe(true)
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect(await ui.find({ key: 'new-skills-close' })).toBeUndefined()
+  await ui.unmount()
+})

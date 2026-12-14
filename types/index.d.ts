@@ -3,6 +3,7 @@ export type SkillInfo = {
   description: string
   source: string
   plugin?: string
+  tokens?: number
 }
 
 declare module 'claude-code' {
@@ -31,6 +32,7 @@ declare module 'claude-code' {
       renameDraft: string
       editingSet: string
       editBackup: string[]
+      newSkills: string[]
       stopNext: string[]
       useNext: string[]
       heldPrompt: string

@@ -18,9 +18,9 @@
   "resolve.ambiguous": "ชื่อ \"{word}\" ตรงกับหลายตัว: {list} — ระบุชื่อเต็ม",
   "resolve.didYouMean": "ไม่พบ \"{word}\" — หมายถึง {list} หรือเปล่า?",
   "resolve.notFound": "ไม่พบ skill หรือกลุ่มชื่อ \"{word}\"",
-  "help": "วิธีใช้ /sk\n  /sk                เปิดหน้าต่าง\n  /sk off <ชื่อ>       ปิด skill (ชื่อเต็ม ชื่อสั้น หรือชื่อกลุ่ม เช่น marketing)\n  /sk on <ชื่อ>        เปิด skill\n  /sk on all         เปิดทั้งหมด\n  /sk list           ดูว่าตัวไหนปิดอยู่\n  /sk lang <th|en>   เปลี่ยนภาษา",
+  "help": "วิธีใช้ /sk\n  /sk                เปิดหน้าต่าง\n  /sk off <ชื่อ>       ปิด skill (ชื่อเต็ม ชื่อสั้น หรือชื่อกลุ่ม เช่น marketing)\n  /sk on <ชื่อ>        เปิด skill\n  /sk on all         เปิดทั้งหมด\n  /sk set <ชื่อชุด>   ใช้ชุด skill\n  /sk list           ดูว่าตัวไหนปิดอยู่\n  /sk lang <th|en>   เปลี่ยนภาษา",
   "cmd.description": "เปิด/ปิด skill: ไม่ใส่อะไร = เปิดหน้าต่าง, หรือ on/off/list ตามด้วยชื่อ skill หรือกลุ่ม",
-  "cmd.argHint": "[on|off|list|lang] [ชื่อ skill / กลุ่ม / all]",
+  "cmd.argHint": "[on|off|set|list|lang] [ชื่อ skill / กลุ่ม / all]",
   "cmd.unknown": "ไม่รู้จักคำสั่ง \"{verb}\"",
   "cmd.turnedOn": "✅ เปิด {label}",
   "cmd.turnedOff": "⬜ ปิด {label}",
@@ -113,5 +113,14 @@
   "edit.save": "บันทึก",
   "edit.cancel": "ยกเลิก",
   "edit.saved": "บันทึกชุด \"{name}\" แล้ว",
-  "edit.cancelled": "ยกเลิกการแก้ชุด \"{name}\""
+  "edit.cancelled": "ยกเลิกการแก้ชุด \"{name}\"",
+  "tokens.saved": "ปิดอยู่ {count} ตัว ประหยัดราว {tokens} token ในรายการ skill ที่ส่งให้ Claude ทุกข้อความ",
+  "tokens.none": "ยังไม่ได้ปิด skill ไหน ปิดแล้วจะประหยัด token ในรายการ skill ที่ส่งให้ Claude ทุกข้อความ",
+  "tokens.short": "ประหยัด ~{tokens} token",
+  "newSkills.toast": "มี skill ใหม่: {list} ยังไม่อยู่ในชุดไหน",
+  "newSkills.banner": "skill ใหม่: {list} ยังไม่อยู่ในชุดไหน เพิ่มได้ที่ จัดการ › แก้ไข",
+  "cmd.setNone": "ยังไม่มีชุด ตั้งสวิตช์ในหน้าต่าง /sk แล้วกด \"+ บันทึกเป็นชุด\"",
+  "cmd.setList": "ชุดที่มี (พิมพ์ /sk set <ชื่อ>):\n{list}",
+  "cmd.setUnknown": "ไม่มีชุด \"{name}\" — มี: {list}",
+  "cmd.setApplied": "ใช้ชุด {name} แล้ว: เปิด {on} จาก {total}"
 }
