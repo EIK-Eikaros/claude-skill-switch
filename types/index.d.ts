@@ -22,15 +22,17 @@ declare module 'claude-code' {
       openGroups: string[]
       lastCustom: string[]
       lang: string
-      presets: { name: string; off: string[] }[]
+      presets: { name: string; on?: string[]; off?: string[] }[]
       projectPresets: Record<string, string>
       cwd: string
       isNaming: boolean
       presetDraft: string
+      renaming: string
+      renameDraft: string
       stopNext: string[]
       useNext: string[]
       heldPrompt: string
-      bandDismissed: number
+      bandHidden: string
     }
   }
 }

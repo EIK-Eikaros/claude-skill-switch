@@ -11,7 +11,7 @@ A Claude Code mod that lets you turn skills on and off one at a time, and choose
 - **Search** filters as you type. "Clear" empties the box.
 - **Turn a skill on mid-session** and Claude calls it with your next message. **Turn it off** and Claude stops following it and answers normally.
 - **New sessions:** pick how they start under "Manage ›": Claude's default skills only (the default), your last choice, or everything on. The pane can open at the start of each session, and your first message waits until you press "Start", then comes back to the prompt box for you to send with Enter.
-- **Skill sets:** set the switches, press "+ Save as set" and name it. Each set becomes a button under the three-way switch; one press switches everything to that set. Delete sets under "Manage ›".
+- **Skill sets:** set the switches, press "+ Save as set" and name it. Each set becomes a button under the three-way switch; one press switches everything to that set. A set remembers the skills that are on, so skills installed later stay off in it. Rename or delete sets under "Manage ›". When the switches match a set, the band above the prompt box shows its name.
 - **Per-project start:** under "Manage ›", pick the set that new sessions in the current folder start with. Other folders use the default.
 - **Language:** Thai or English, from the dropdown at the top right of the pane, or `/sk lang en`. Strings live in `locales/<code>.json`; adding a file adds a language.
 
@@ -75,8 +75,8 @@ mod สำหรับ Claude Code: พิมพ์ `/sk` เพื่อเป�
 
 ## ชุด skill
 
-- ตั้งสวิตช์ตามต้องการ กด "+ บันทึกเป็นชุด" แล้วตั้งชื่อ (ชื่อซ้ำ = บันทึกทับ)
-- แต่ละชุดเป็นปุ่มใต้สวิตช์สามทาง กดครั้งเดียวสลับทั้งชุด ลบได้ในหน้า "จัดการ"
+- ตั้งสวิตช์ตามต้องการ กด "+ บันทึกเป็นชุด" แล้วตั้งชื่อ (ชื่อซ้ำ = บันทึกทับ) ชุดจำ skill ที่เปิด: skill ที่ติดตั้งทีหลังจะปิดอยู่ในชุดเดิม
+- แต่ละชุดเป็นปุ่มใต้สวิตช์สามทาง กดครั้งเดียวสลับทั้งชุด เปลี่ยนชื่อหรือลบได้ในหน้า "จัดการ"
 - ในหน้า "จัดการ" เลือกชุดของโปรเจกต์นี้ได้: session ใหม่ในโฟลเดอร์นั้นจะเริ่มด้วยชุดนั้น โฟลเดอร์อื่นใช้ค่าเริ่มต้น
 
 ## session ใหม่เริ่มแบบไหน (เลือกในหน้า "จัดการ")
@@ -111,7 +111,7 @@ mod โหลดใหม่หรือ resume session เดิม จะไ�
 ผลของ `/sk on/off/list` ขึ้นให้คุณเห็นอย่างเดียว ไม่ส่งให้ Claude อ่าน
 
 เมื่อเปิด skill ที่ติดตั้งเองไว้บางตัว จะมีแถบ "ใช้ skill ที่ติดตั้งเอง N จาก M ตัว" เหนือช่องพิมพ์
-กด ✕ เพื่อซ่อน (ขึ้นใหม่เมื่อตัวเลขเปลี่ยน)
+ถ้าสวิตช์ตรงกับชุดไหน แถบจะขึ้นชื่อชุดด้วย เช่น "ชุด งานวิดีโอ" กด ✕ เพื่อซ่อน (ขึ้นใหม่เมื่อชุดหรือตัวเลขเปลี่ยน)
 
 skill ปิดได้ แต่ hook ของ plugin (โค้ดที่ทำงานเองตอน Claude ใช้เครื่องมือ) mod ปิดให้ไม่ได้ ต้องถอด plugin นั้นออกเอง
 
@@ -124,29 +124,27 @@ skill ปิดได้ แต่ hook ของ plugin (โค้ดที่�
 
 ## ติดตั้ง
 
-ในเทอร์มินัล (Claude Code CLI):
+ใน Terminal:
 
 ```
-/plugin install switch-skill --marketplace EIK-Eikaros/claude-skill-switch
+claude plugin marketplace add EIK-Eikaros/claude-skill-switch
+claude plugin install switch-skill@claude-skill-switch --scope user
 ```
 
-ตอบ `y` เพื่อเพิ่ม marketplace แล้วเลือก scope (แนะนำ user เพื่อให้ใช้ได้ทุกโปรเจกต์)
+แล้วเปิด Claude Code ใหม่ (แอปเดสก์ท็อป: ปิดด้วย Cmd+Q แล้วเปิดใหม่) พิมพ์ `/sk`
 
-จาก shell:
+อัปเดตเป็นเวอร์ชันใหม่:
 
 ```
-claude plugin install switch-skill --marketplace EIK-Eikaros/claude-skill-switch
+claude plugin marketplace update claude-skill-switch
+claude plugin update switch-skill@claude-skill-switch
 ```
-
-ในแอป Claude เดสก์ท็อป: กด + ข้างช่องพิมพ์ → Plugins → Add marketplace ใส่ `EIK-Eikaros/claude-skill-switch` → Add plugin
 
 ## ถอนการติดตั้ง
 
 ```
-/plugin uninstall switch-skill
+claude plugin uninstall switch-skill@claude-skill-switch
 ```
-
-หรือในแอปเดสก์ท็อป: + → Plugins แล้วเอา switch-skill ออก
 
 ## ทดสอบ
 

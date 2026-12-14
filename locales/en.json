@@ -100,5 +100,9 @@
   "project.cleared": "This project uses the default again",
   "project.hint": "Applies to new sessions opened in this folder",
   "held.filled": "Your message is back in the prompt box. Press Enter to send it",
-  "held.check": "Check the prompt box: your held message may already be there"
+  "held.check": "Check the prompt box: your held message may already be there",
+  "band.preset": "Set {name} · using {count} of your {total} skills",
+  "preset.rename": "Rename",
+  "preset.renamed": "Renamed set \"{from}\" to \"{to}\"",
+  "preset.nameTaken": "A set named \"{name}\" already exists. Use another name"
 }

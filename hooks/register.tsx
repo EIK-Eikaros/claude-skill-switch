@@ -109,7 +109,7 @@ const filter = atom({ plugin: 'switch-skill', key: 'filter' } as const, 'all' as
 const isSettingsOpen = atom({ plugin: 'switch-skill', key: 'isSettingsOpen' } as const, false)
 // ชุดที่เลือกเองล่าสุด (ตำแหน่งกลางของสวิตช์สามทาง)
 // แถบเหนือช่องพิมพ์ถูกปิดไว้ตอนใช้ skill ของตัวเองอยู่กี่ตัว (-1 = ยังไม่ปิด) — จำนวนเปลี่ยนแล้วขึ้นใหม่
-const bandDismissed = atom({ plugin: 'switch-skill', key: 'bandDismissed' } as const, -1)
+const bandHidden = atom({ plugin: 'switch-skill', key: 'bandHidden' } as const, '')
 // ข้อความแรกของ session ใหม่ที่พักไว้ จนกว่าจะกด "เริ่มใช้งาน"
 const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, '')
 // skill ที่ผู้ใช้เพิ่งเปิดจากหน้าต่าง: บอก Claude ให้เรียกใช้ในข้อความถัดไป
@@ -117,7 +117,15 @@ const useNext = atom({ plugin: 'switch-skill', key: 'useNext' } as const, [] as 
 // skill ที่เพิ่งถูกปิดระหว่าง session: บอก Claude ให้เลิกทำตามในข้อความถัดไป
 const stopNext = atom({ plugin: 'switch-skill', key: 'stopNext' } as const, [] as string[])
 // ── ชุด skill ที่ตั้งชื่อเอง + ชุดเริ่มต้นของแต่ละโปรเจกต์ (จำข้าม session ใน $.store) ──
-type Preset = { name: string; off: string[] }
+// ชุดจำ skill ที่ "เปิด" (on): skill ที่ติดตั้งทีหลังจึงปิดอยู่ในชุดเดิม
+// ชุดจากเวอร์ชันก่อนจำตัวที่ "ปิด" (off) — แปลงเป็น on ให้ตอนโหลด
+type Preset = { name: string; on?: string[]; off?: string[] }
+
+/** skill ที่ต้องปิดเมื่อใช้ชุดนี้ */
+export function presetOff(p: Preset, allNames: readonly string[]): string[] {
+  if (p.on) return allNames.filter(n => !p.on!.includes(n))
+  return [...(p.off ?? [])]
+}
 const STORE_PRESETS = 'presets'
 const STORE_PROJECTS = 'projectPresets'
 const PRESET_NONE = '-'
@@ -126,13 +134,19 @@ const projectPresets = atom({ plugin: 'switch-skill', key: 'projectPresets' } as
 const cwd = atom({ plugin: 'switch-skill', key: 'cwd' } as const, '')
 const isNaming = atom({ plugin: 'switch-skill', key: 'isNaming' } as const, false)
 const presetDraft = atom({ plugin: 'switch-skill', key: 'presetDraft' } as const, '')
+// ชุดที่กำลังเปลี่ยนชื่อ ('' = ไม่มี) และชื่อที่พิมพ์อยู่
+const renaming = atom({ plugin: 'switch-skill', key: 'renaming' } as const, '')
+const renameDraft = atom({ plugin: 'switch-skill', key: 'renameDraft' } as const, '')
 
 function readPresets(value: unknown): Preset[] {
   if (!Array.isArray(value)) return []
-  return value.flatMap(p => {
+  return value.flatMap((p): Preset[] => {
     const name = typeof p?.name === 'string' ? p.name : ''
+    const on = strings(p?.on)
     const off = strings(p?.off)
-    return name && off ? [{ name, off }] : []
+    if (!name) return []
+    if (on) return [{ name, on }]
+    return off ? [{ name, off }] : []
   })
 }
 
@@ -142,8 +156,17 @@ function readProjects(value: unknown): Record<string, string> {
 }
 
 async function loadPresets($: EngineInterface): Promise<void> {
-  const list = readPresets(await $.store.get(STORE_PRESETS))
+  let list = readPresets(await $.store.get(STORE_PRESETS))
   const projects = readProjects(await $.store.get(STORE_PROJECTS))
+  // ชุดแบบเก่า (จำตัวที่ปิด): แปลงเป็นจำตัวที่เปิด ด้วยรายการ skill ตอนนี้ แล้วบันทึกกลับ
+  if (list.some(p => !p.on)) {
+    const all = await loadSkills($)
+    if (all.length > 0) {
+      const names = all.map(x => x.name)
+      list = list.map(p => (p.on ? p : { name: p.name, on: names.filter(n => !(p.off ?? []).includes(n)) }))
+      await $.store.set(STORE_PRESETS, list)
+    }
+  }
   await update($, presets, () => list)
   await update($, projectPresets, () => projects)
 }
@@ -152,9 +175,12 @@ async function loadPresets($: EngineInterface): Promise<void> {
 async function savePreset($: EngineInterface, rawName: string): Promise<boolean> {
   const name = rawName.trim().slice(0, 40)
   if (!name) return false
-  const off = [...(await read($, disabled))].sort()
+  const offNow = new Set(await read($, disabled))
+  let all = (await read($, skills)) as readonly SkillInfo[]
+  if (all.length === 0) all = await loadSkills($)
+  const on = all.map(x => x.name).filter(n => !offNow.has(n)).sort()
   const list = (await read($, presets)).filter(p => p.name !== name)
-  const next = [...list, { name, off }]
+  const next: Preset[] = [...list, { name, on }]
   await update($, presets, () => next)
   await $.store.set(STORE_PRESETS, next)
   return true
@@ -168,6 +194,22 @@ async function deletePreset($: EngineInterface, name: string): Promise<void> {
   const projects = Object.fromEntries(Object.entries(await read($, projectPresets)).filter(([, v]) => v !== name))
   await update($, projectPresets, () => projects)
   await $.store.set(STORE_PROJECTS, projects)
+}
+
+/** เปลี่ยนชื่อชุด (โปรเจกต์ที่ผูกไว้ตามไปด้วย); ชื่อซ้ำกับชุดอื่น = ไม่เปลี่ยน */
+async function renamePreset($: EngineInterface, from: string, rawTo: string): Promise<'ok' | 'empty' | 'taken' | 'same'> {
+  const to = rawTo.trim().slice(0, 40)
+  if (!to) return 'empty'
+  if (to === from) return 'same'
+  const list = await read($, presets)
+  if (list.some(p => p.name === to)) return 'taken'
+  const next = list.map(p => (p.name === from ? { ...p, name: to } : p))
+  await update($, presets, () => next)
+  await $.store.set(STORE_PRESETS, next)
+  const projects = Object.fromEntries(Object.entries(await read($, projectPresets)).map(([k, v]) => [k, v === from ? to : v]))
+  await update($, projectPresets, () => projects)
+  await $.store.set(STORE_PROJECTS, projects)
+  return 'ok'
 }
 
 async function setProjectPreset($: EngineInterface, name: string): Promise<void> {
@@ -417,7 +459,12 @@ async function restoreSession($: EngineInterface): Promise<boolean> {
     const projectName = dir ? (await read($, projectPresets))[dir] : undefined
     const projectSet = projectName ? (await read($, presets)).find(p => p.name === projectName) : undefined
     if (projectSet) {
-      list = [...projectSet.off]
+      let all = (await read($, skills)) as readonly SkillInfo[]
+      if (all.length === 0) {
+        all = await loadSkills($)
+        await update($, skills, () => [...all])
+      }
+      list = presetOff(projectSet, all.map(x => x.name))
     } else if (mode === 'remember') {
       list = strings(await $.store.get(STORE_DISABLED)) ?? []
     } else if (mode === 'default-only') {
@@ -766,14 +813,23 @@ export const register: Register = on => {
     const offSet = new Set(off)
     const mine = all.filter(skill => !isDefaultSkill(skill))
     const count = mine.filter(skill => !offSet.has(skill.name)).length
-    // ขึ้นเฉพาะตอนเปิด skill ของตัวเองอยู่บางตัว (ไม่ครบ หรือไม่มีเลย ไม่ต้องเตือน)
-    if (count === 0 || off.length === 0) return next(e)
-    if ((await read($, bandDismissed)) === count) return next(e)
+    // ชุดที่ตรงกับสวิตช์ตอนนี้ (ถ้ามี)
+    const allNames = all.map(x => x.name)
+    const offKey = [...offSet].sort().join('\n')
+    const active = (await read($, presets)).find(p => presetOff(p, allNames).sort().join('\n') === offKey)
+    // ขึ้นเมื่อใช้ชุดอยู่ หรือเปิด skill ของตัวเองอยู่บางตัว (ไม่ครบ หรือไม่มีเลย ไม่ต้องเตือน)
+    if (!active && (count === 0 || off.length === 0)) return next(e)
+    // ✕ ซ่อนแถบไว้จนกว่าชุดหรือจำนวนจะเปลี่ยน
+    const hideKey = `${active?.name ?? ''}|${count}`
+    if ((await read($, bandHidden)) === hideKey) return next(e)
     const { Box, Text, Button } = $.ui.resolve(e)
+    const text = active
+      ? t('band.preset', { name: active.name, count, total: mine.length })
+      : t('band.text', { count, total: mine.length })
     return (
       <Box flexDirection="row" alignItems="center" justifyContent="space-between" gap={1}>
-        <Text dimColor>{t('band.text', { count, total: mine.length })}</Text>
-        <Button key="band-close" plain dimColor label="✕" onPress={() => update($, bandDismissed, () => count)} />
+        <Text dimColor>{text}</Text>
+        <Button key="band-close" plain dimColor label="✕" onPress={() => update($, bandHidden, () => hideKey)} />
       </Box>
     )
   })
@@ -999,12 +1055,15 @@ export const register: Register = on => {
 
     // ชุด skill ที่ตั้งชื่อไว้: ปุ่มละชุด ชุดที่ตรงกับสวิตช์ตอนนี้เป็นปุ่มเด่น
     const presetList = await read($, presets)
+    const renamingName = await read($, renaming)
+    const renameText = await read($, renameDraft)
     const naming = await read($, isNaming)
     const draft = await read($, presetDraft)
     const dir = await read($, cwd)
     const projectName = dir ? (await read($, projectPresets))[dir] : undefined
     const offKey = [...offSet].sort().join('\n')
-    const isActive = (p: Preset) => [...p.off].sort().join('\n') === offKey
+    const allNames = all.map(x => x.name)
+    const isActive = (p: Preset) => presetOff(p, allNames).sort().join('\n') === offKey
     const finishNaming = async (value: string) => {
       if (await savePreset($, value)) $.ui.toast(t('preset.saved', { name: value.trim().slice(0, 40) }))
       await update($, presetDraft, () => '')
@@ -1020,7 +1079,7 @@ export const register: Register = on => {
               label={p.name}
               onPress={async () => {
                 await keepCustom()
-                await setDisabled($, () => [...p.off])
+                await setDisabled($, () => presetOff(p, allNames))
                 $.ui.toast(t('preset.applied', { name: p.name }))
               }}
             />
@@ -1115,13 +1174,56 @@ export const register: Register = on => {
               <Text dimColor>{t('preset.empty')}</Text>
             ) : (
               presetList.map(p => (
+                renamingName === p.name ? (
+                  <Box key={`preset-row:${p.name}`} flexDirection="row" alignItems="center" gap={1}>
+                    <Box flexGrow={1}>
+                      <Input
+                        key={`preset-rename:${p.name}`}
+                        placeholder={p.name}
+                        value={renameText}
+                        submitLabel={t('preset.saveButton')}
+                        onInput={value => void update($, renameDraft, () => value)}
+                        onSubmit={async value => {
+                          const result = await renamePreset($, p.name, value)
+                          if (result === 'taken') {
+                            $.ui.toast(t('preset.nameTaken', { name: value.trim() }))
+                            return
+                          }
+                          if (result === 'ok') $.ui.toast(t('preset.renamed', { from: p.name, to: value.trim().slice(0, 40) }))
+                          await update($, renameDraft, () => '')
+                          await update($, renaming, () => '')
+                        }}
+                      />
+                    </Box>
+                    <Button
+                      key={`preset-rename-cancel:${p.name}`}
+                      plain
+                      dimColor
+                      label={t('preset.cancel')}
+                      onPress={async () => {
+                        await update($, renameDraft, () => '')
+                        await update($, renaming, () => '')
+                      }}
+                    />
+                  </Box>
+                ) : (
                 <Box key={`preset-row:${p.name}`} flexDirection="row" alignItems="center" gap={2}>
                   <Box flexGrow={1} flexShrink={1}>
                     <Text wrap="truncate-end">
                       {p.name}
-                      <Text dimColor>   {t('preset.count', { on: Math.max(0, all.length - p.off.filter(n => all.some(x => x.name === n)).length), total: all.length })}</Text>
+                      <Text dimColor>   {t('preset.count', { on: all.length - presetOff(p, all.map(x => x.name)).filter(n => all.some(x => x.name === n)).length, total: all.length })}</Text>
                     </Text>
                   </Box>
+                  <Button
+                    key={`preset-rename-start:${p.name}`}
+                    plain
+                    dimColor
+                    label={t('preset.rename')}
+                    onPress={async () => {
+                      await update($, renameDraft, () => p.name)
+                      await update($, renaming, () => p.name)
+                    }}
+                  />
                   <Button
                     key={`preset-delete:${p.name}`}
                     plain
@@ -1133,6 +1235,7 @@ export const register: Register = on => {
                     }}
                   />
                 </Box>
+                )
               ))
             )}
           </Box>

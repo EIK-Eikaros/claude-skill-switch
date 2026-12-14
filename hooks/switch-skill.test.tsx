@@ -573,7 +573,11 @@ test('ชุด skill: บันทึก ใช้ และลบ', async ($, 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'preset-new' })
   await ui.input({ key: 'preset-name', text: 'งานวิดีโอ' })
-  expect(store.get('presets')).toEqual([{ name: 'งานวิดีโอ', off: ['marketing:campaign-plan', 'marketing:seo-audit'] }])
+  const saved = store.get('presets') as any[]
+  expect(saved.map(p => p.name)).toEqual(['งานวิดีโอ'])
+  expect(saved[0].off).toBeUndefined()
+  expect(saved[0].on).toContain('caveman:caveman')
+  expect(saved[0].on).not.toContain('marketing:seo-audit')
   // เปลี่ยนสวิตช์ แล้วกดชุดเพื่อกลับไป
   await $.command.run(run('on all'))
   expect((await $.tool.call({ tool: 'Skill', skill: 'marketing:seo-audit' })).deny).toBeUndefined()
@@ -627,4 +631,65 @@ test('พักข้อความแรก: ไม่มีช่องพิ
   await ui.press({ key: 'welcome-start' })
   await ui.unmount()
   expect(submits.map(s => s.text)).toEqual(['สรุปให้หน่อย'])
+})
+
+test('ชุดจำตัวที่เปิด: skill ที่ไม่อยู่ในชุด (เช่น ติดตั้งทีหลัง) ปิดเมื่อกดชุด', async ($, on) => {
+  // ชุดบันทึกไว้ตอนมีแค่ caveman; ตอนนี้มี skill อื่นเพิ่มเข้ามา
+  engine(on, { presets: [{ name: 'วิดีโอ', on: ['caveman:caveman'] }] })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'preset:วิดีโอ' })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'caveman' })).deny).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+  expect((await $.tool.call({ tool: 'Skill', skill: 'anthropic-skills:pdf' })).deny).toMatch(/ถูกปิด/)
+  await ui.unmount()
+})
+
+test('ชุดแบบเก่า (จำตัวที่ปิด) ถูกแปลงเป็นจำตัวที่เปิด', async ($, on) => {
+  const store = engine(on, { presets: [{ name: 'เก่า', off: ['caveman:caveman'] }] })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  const saved = store.get('presets') as any[]
+  expect(saved[0].off).toBeUndefined()
+  expect(saved[0].on).toContain('my-notes')
+  expect(saved[0].on).not.toContain('caveman:caveman')
+})
+
+test('แถบเหนือช่องพิมพ์บอกชื่อชุดที่ใช้อยู่', async ($, on) => {
+  engine(on, { presets: [{ name: 'วิดีโอ', on: ['caveman:caveman', 'anthropic-skills:pdf', 'compact'] }] })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const pane = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await pane.press({ key: 'preset:วิดีโอ' })
+  await pane.unmount()
+  const band = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect(JSON.stringify(await band.find({}))).toMatch(/ชุด วิดีโอ/)
+  await band.unmount()
+  // เปลี่ยนสวิตช์จนไม่ตรงชุด: กลับเป็นข้อความเดิม
+  await $.command.run(run('on my-notes'))
+  const band2 = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  const text = JSON.stringify(await band2.find({}))
+  expect(text).not.toMatch(/ชุด วิดีโอ/)
+  expect(text).toMatch(/ใช้ skill ที่ติดตั้งเอง 2 จาก/)
+  await band2.unmount()
+})
+
+test('เปลี่ยนชื่อชุด: โปรเจกต์ที่ผูกไว้ตามไปด้วย และกันชื่อซ้ำ', async ($, on) => {
+  const store = engine(on, {
+    presets: [{ name: 'เก่า', on: ['caveman:caveman'] }, { name: 'อื่น', on: [] }],
+    projectPresets: { '/proj': 'เก่า' },
+  })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'preset-rename-start:เก่า' })
+  // ชื่อซ้ำ: ไม่เปลี่ยน
+  await ui.input({ key: 'preset-rename:เก่า', text: 'อื่น' })
+  expect((store.get('presets') as any[]).map(p => p.name)).toEqual(['เก่า', 'อื่น'])
+  await ui.input({ key: 'preset-rename:เก่า', text: 'ใหม่' })
+  expect((store.get('presets') as any[]).map(p => p.name)).toEqual(['ใหม่', 'อื่น'])
+  expect(store.get('projectPresets')).toEqual({ '/proj': 'ใหม่' })
+  expect(await ui.find({ key: 'preset-rename-start:ใหม่' })).toBeDefined()
+  await ui.unmount()
 })

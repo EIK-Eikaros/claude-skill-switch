@@ -102,7 +102,11 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "project.cleared": "This project uses the default again",
     "project.hint": "Applies to new sessions opened in this folder",
     "held.filled": "Your message is back in the prompt box. Press Enter to send it",
-    "held.check": "Check the prompt box: your held message may already be there"
+    "held.check": "Check the prompt box: your held message may already be there",
+    "band.preset": "Set {name} · using {count} of your {total} skills",
+    "preset.rename": "Rename",
+    "preset.renamed": "Renamed set \"{from}\" to \"{to}\"",
+    "preset.nameTaken": "A set named \"{name}\" already exists. Use another name"
   },
   "th": {
     "_name": "ไทย",
@@ -206,6 +210,10 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "project.cleared": "โปรเจกต์นี้กลับไปใช้ค่าเริ่มต้น",
     "project.hint": "มีผลกับ session ใหม่ที่เปิดในโฟลเดอร์นี้",
     "held.filled": "ข้อความของคุณกลับมาอยู่ในช่องพิมพ์แล้ว กด Enter เพื่อส่ง",
-    "held.check": "ตรวจช่องพิมพ์: ข้อความที่พักไว้อาจอยู่ในนั้นแล้ว"
+    "held.check": "ตรวจช่องพิมพ์: ข้อความที่พักไว้อาจอยู่ในนั้นแล้ว",
+    "band.preset": "ชุด {name} · ใช้ skill ที่ติดตั้งเอง {count} จาก {total} ตัว",
+    "preset.rename": "เปลี่ยนชื่อ",
+    "preset.renamed": "เปลี่ยนชื่อชุด \"{from}\" เป็น \"{to}\" แล้ว",
+    "preset.nameTaken": "มีชุดชื่อ \"{name}\" อยู่แล้ว ใช้ชื่ออื่น"
   }
 }
