@@ -33,6 +33,7 @@ declare module 'claude-code' {
       editingSet: string
       editBackup: string[]
       newSkills: string[]
+      isTokenInfoOpen: boolean
       stopNext: string[]
       useNext: string[]
       heldPrompt: string

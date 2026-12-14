@@ -754,8 +754,12 @@ test('ⓘ บอก token ที่ประหยัดจากการปิ
   const tree = JSON.stringify(await ui.find({}))
   // ไอคอน SVG ที่มี <title> (ชี้เมาส์แล้วขึ้น) และ alt บอกจำนวน
   expect(tree).toMatch(/"type":"Svg"[^}]*<title>ปิดอยู่ 1 ตัว ประหยัดราว 1,200 token/)
-  // แตะไอคอน: ขึ้น toast
+  // แตะไอคอน: ขึ้นกล่องคำอธิบาย แตะอีกครั้ง (หรือแตะกล่อง) เพื่อปิด
+  expect(await ui.find({ key: 'token-info-hint' })).toBeUndefined()
   await ui.press({ key: 'token-info' })
+  expect(JSON.stringify(await ui.find({ key: 'token-info-hint' }))).toMatch(/ประหยัดราว 1,200 token/)
+  await ui.press({ key: 'token-info-hint' })
+  expect(await ui.find({ key: 'token-info-hint' })).toBeUndefined()
   await ui.unmount()
 })
 

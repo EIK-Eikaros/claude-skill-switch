@@ -142,6 +142,8 @@ const editingSet = atom({ plugin: 'switch-skill', key: 'editingSet' } as const, 
 const editBackup = atom({ plugin: 'switch-skill', key: 'editBackup' } as const, [] as string[])
 // skill ที่เพิ่งติดตั้งและยังไม่อยู่ในชุดไหน (แจ้งในหน้าหลักจนกว่าจะกด ✕)
 const newSkills = atom({ plugin: 'switch-skill', key: 'newSkills' } as const, [] as string[])
+// กล่องคำอธิบาย token ใต้หัวหน้าต่าง (แตะ ⓘ เพื่อเปิด/ปิด)
+const isTokenInfoOpen = atom({ plugin: 'switch-skill', key: 'isTokenInfoOpen' } as const, false)
 
 function readPresets(value: unknown): Preset[] {
   if (!Array.isArray(value)) return []
@@ -649,11 +651,9 @@ async function runArgs($: EngineInterface, args: string): Promise<string | undef
         return starts.length === 1 ? starts[0] : undefined
       })()
     if (!hit) return t('cmd.setUnknown', { name: want, list: list.map(p => p.name).join(', ') })
-    let all = (await read($, skills)) as readonly SkillInfo[]
-    if (all.length === 0) {
-      all = await loadSkills($)
-      await update($, skills, () => [...all])
-    }
+    // อ่านรายการล่าสุดทุกครั้ง: skill ที่ติดตั้งระหว่าง session ต้องถูกปิดตามชุดด้วย
+    const all = await loadSkills($)
+    await update($, skills, () => [...all])
     await setDisabled($, () => presetOff(hit, all.map(x => x.name)))
     const now = await getDisabled($)
     return t('cmd.setApplied', { name: hit.name, on: all.length - now.filter(n => all.some(x => x.name === n)).length, total: all.length })
@@ -942,6 +942,7 @@ export const register: Register = on => {
     const { Box, Text, Button, Input, Select } = table
     const Svg = 'Svg' in table ? table.Svg : undefined
     const fresh = await read($, newSkills)
+    const tokenInfoOpen = await read($, isTokenInfoOpen)
     await ensureLocales($)
     const langCode = await read($, lang)
     LANG = langCode
@@ -975,8 +976,8 @@ export const register: Register = on => {
         : t('tokens.saved', { count: offSkills.length, tokens: groupDigits(savedTokens) })
     const savedInfo =
       all.length === 0 ? null : Svg ? (
-        // ชี้เมาส์ไม่ขึ้นในแอป: แตะไอคอนแล้วขึ้นเป็น toast แทน
-        <Button key="token-info" plain label={savedTip} onPress={() => $.ui.toast(savedTip)}>
+        // ชี้เมาส์ไม่ขึ้นในแอป: แตะไอคอนเพื่อเปิด/ปิดกล่องคำอธิบายใต้หัว
+        <Button key="token-info" plain label={savedTip} onPress={() => update($, isTokenInfoOpen, open => !open)}>
           <Svg alt={savedTip} source={infoIconSvg(savedTip)} width={16} height={16} />
         </Button>
       ) : offSkills.length > 0 ? (
@@ -1452,6 +1453,14 @@ export const register: Register = on => {
               {langSelect}
             </Box>
           </Box>
+        )}
+
+        {tokenInfoOpen && Svg && all.length > 0 && (
+          <Button key="token-info-hint" plain label={savedTip} onPress={() => update($, isTokenInfoOpen, () => false)}>
+            <Box borderStyle="round" borderDimColor paddingX="sm" paddingY="xs">
+              <Text dimColor>{savedTip}</Text>
+            </Box>
+          </Button>
         )}
 
         <Box flexDirection="row" alignItems="center" gap={2} flexWrap="wrap">
