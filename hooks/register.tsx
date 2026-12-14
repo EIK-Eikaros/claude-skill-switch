@@ -401,10 +401,16 @@ function shortName(name: string): string {
 }
 
 /** ชื่อที่ถูกเรียก (อาจมี / นำหน้า หรือไม่มี prefix ของ plugin) ตรงกับตัวที่ถูกปิดไหม */
-export function matchDisabled(called: string, list: readonly string[]): string | undefined {
+export function matchDisabled(
+  called: string,
+  list: readonly string[],
+  known: readonly string[] = [],
+): string | undefined {
   const name = called.trim().replace(/^\//, '')
   const exact = list.find(d => d === name)
   if (exact) return exact
+  // มี skill ชื่อนี้ตรง ๆ และไม่ได้ถูกปิด: ห้ามเทียบชื่อสั้น
+  if (known.includes(name)) return undefined
   // ชื่อฝั่งใดฝั่งหนึ่งไม่มี prefix ของ plugin: เทียบชื่อสั้น
   return list.find(
     d => (!name.includes(':') || !d.includes(':')) && shortName(d) === shortName(name),
@@ -412,7 +418,11 @@ export function matchDisabled(called: string, list: readonly string[]): string |
 }
 
 /** ตัดรายการ skill ที่ถูกปิดออกจากข้อความ skill_listing ("- name: description" ต่อบรรทัด) */
-export function filterListing(text: string, list: readonly string[]): string {
+export function filterListing(
+  text: string,
+  list: readonly string[],
+  known: readonly string[] = [],
+): string {
   if (list.length === 0) return text
   const lines = text.split('\n')
   const kept: string[] = []
@@ -420,7 +430,7 @@ export function filterListing(text: string, list: readonly string[]): string {
   for (const line of lines) {
     const item = /^- ([^\s:][^\s]*?):(\s|$)/.exec(line)
     if (item) {
-      isSkipping = matchDisabled(item[1] ?? '', list) !== undefined
+      isSkipping = matchDisabled(item[1] ?? '', list, known) !== undefined
     } else if (!/^\s/.test(line)) {
       isSkipping = false
     }
@@ -455,6 +465,20 @@ function infoIconSvg(tip: string): string {
     `<rect x="7.3" y="6.7" width="1.4" height="5" rx="0.7" fill="${c}"/>` +
     `</svg>`
   )
+}
+
+/** ชื่อเต็มของ skill ทั้งหมดที่มี (ไม่เรียก session.usage เพราะใช้ตอนสร้างรายการ skill อยู่) */
+async function knownNames($: EngineInterface): Promise<string[]> {
+  const names = new Set(((await read($, skills)) as readonly SkillInfo[]).map(s => s.name))
+  try {
+    for (const c of await $.command.list()) {
+      if (c.source === 'builtin' || (c.source === 'plugin' && !c.name.includes(':'))) continue
+      names.add(c.name)
+    }
+  } catch {
+    // อ่านรายการคำสั่งไม่ได้: ใช้เท่าที่โหลดไว้
+  }
+  return [...names]
 }
 
 async function loadSkills($: EngineInterface): Promise<SkillInfo[]> {
@@ -936,7 +960,7 @@ export const register: Register = on => {
   // ชั้น 1: ปฏิเสธการเรียก Skill tool ของตัวที่ถูกปิด
   on('tool.call', { tool: 'Skill' }, async ($, e, next) => {
     await useLang($)
-    const hit = matchDisabled(e.skill, await getDisabled($))
+    const hit = matchDisabled(e.skill, await getDisabled($), await knownNames($))
     if (hit) {
       return {
         deny: t('deny.tool', { name: hit }),
@@ -960,7 +984,7 @@ export const register: Register = on => {
   // ชั้น 2: แทนเนื้อหา skill (ครอบคลุม /ชื่อ ที่พิมพ์เอง และการโหลดเข้า subagent)
   on('skill.prompt', async ($, e, next) => {
     await useLang($)
-    const hit = matchDisabled(e.skill, await getDisabled($))
+    const hit = matchDisabled(e.skill, await getDisabled($), await knownNames($))
     if (hit) {
       return {
         text: t('deny.prompt', { name: hit }),
@@ -977,7 +1001,7 @@ export const register: Register = on => {
   // ชั้น 3: ตัดออกจากรายการ skill ที่ส่งให้โมเดล
   on('prompt.attachment', { type: 'skill_listing' }, async ($, e, next) => {
     const off = await getDisabled($)
-    return next(off.length ? { ...e, text: filterListing(e.text, off) } : e)
+    return next(off.length ? { ...e, text: filterListing(e.text, off, await knownNames($)) } : e)
   }).catch(($, e, next) => next(e))
 
   // ชั้น 4: บอกโมเดลทุก prompt ว่าตัวไหนถูกปิด (รายการเก่าที่ส่งไปแล้วยังอยู่ใน context)

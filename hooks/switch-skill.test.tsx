@@ -29,7 +29,7 @@ const closed: any[] = []
 const fills: any[] = []
 const submits: any[] = []
 
-function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { context: {} }) {
+function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { context: {} }, extra: any[] = []) {
   const store = new Map<string, unknown>(Object.entries({ startMode: 'all', askOnStart: false, ...seed }))
   on('store.get', (_: unknown, e: any) => ({ value: store.get(e.key) }))
   on('store.set', (_: unknown, e: any) => {
@@ -71,6 +71,7 @@ function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { 
       { name: 'my-notes', description: 'โน้ตของฉัน', source: 'user' },
       { name: 'anthropic-skills:pdf', description: 'PDF', source: 'plugin', plugin: 'anthropic-skills' },
       { name: 'compact', description: 'built-in', source: 'builtin' },
+      ...extra,
     ],
   }))
   on('session.usage', () => ({ value: usage }))
@@ -848,4 +849,34 @@ test('skill ของ Anthropic ที่ sync มาใน terminal นับ�
   expect(await ui.find({ key: 'skill:my-synced' })).toBeDefined()
   expect(await ui.find({ key: 'skill:android-widget-builder' })).toBeUndefined()
   await ui.unmount()
+})
+
+// ชื่อท้ายซ้ำกัน: skill ของฉัน กับ skill จาก plugin
+const TWINS = [
+  { name: 'frontend-design', description: 'ของฉัน', source: 'user' },
+  { name: 'frontend-design:frontend-design', description: 'ของ plugin', source: 'plugin', plugin: 'frontend-design' },
+]
+const LISTING = ['- frontend-design: ของฉัน', '- frontend-design:frontend-design: ของ plugin'].join('\n')
+
+for (const [off, on_] of [
+  ['frontend-design:frontend-design', 'frontend-design'],
+  ['frontend-design', 'frontend-design:frontend-design'],
+] as const) {
+  test(`ปิด ${off} แล้ว ${on_} ยังใช้ได้`, async ($, on) => {
+    engine(on, { startMode: 'remember', disabled: [off] }, { context: {} }, TWINS)
+    on('prompt.attachment', (_: unknown, e: any) => ({ text: e.text }))
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    expect((await $.tool.call({ tool: 'Skill', skill: on_ })).deny).toBeUndefined()
+    expect((await $.tool.call({ tool: 'Skill', skill: off })).deny).toMatch(/ถูกปิด/)
+    expect((await $.skill.prompt({ skill: on_, text: 'BODY' })).text).toBe('BODY')
+    const listing = await $.prompt.attachment({ type: 'skill_listing', text: LISTING } as any)
+    expect(listing.text).toContain(`- ${on_}: `)
+    expect(listing.text).not.toContain(`- ${off}: `)
+  })
+}
+
+test('ปิดตัวของ plugin ที่ไม่มีชื่อซ้ำ: เรียกชื่อสั้นยังถูกบล็อก', async ($, on) => {
+  engine(on, { startMode: 'remember', disabled: ['marketing:seo-audit'] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  expect((await $.tool.call({ tool: 'Skill', skill: 'seo-audit' })).deny).toMatch(/ถูกปิด/)
 })
