@@ -29,6 +29,8 @@ declare module 'claude-code' {
       presetDraft: string
       renaming: string
       renameDraft: string
+      editingSet: string
+      editBackup: string[]
       stopNext: string[]
       useNext: string[]
       heldPrompt: string

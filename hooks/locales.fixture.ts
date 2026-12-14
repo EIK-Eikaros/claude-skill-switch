@@ -106,7 +106,16 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "band.preset": "Set {name} · using {count} of your {total} skills",
     "preset.rename": "Rename",
     "preset.renamed": "Renamed set \"{from}\" to \"{to}\"",
-    "preset.nameTaken": "A set named \"{name}\" already exists. Use another name"
+    "preset.nameTaken": "A set named \"{name}\" already exists. Use another name",
+    "manage.newSessionProject": "New sessions in this project ({folder})",
+    "start.set": "Set: {name}",
+    "manage.startHint": "A set applies to this project only · the other choices apply to every project",
+    "preset.edit": "Edit",
+    "edit.banner": "Editing set {name}",
+    "edit.save": "Save",
+    "edit.cancel": "Cancel",
+    "edit.saved": "Saved set \"{name}\"",
+    "edit.cancelled": "Stopped editing set \"{name}\""
   },
   "th": {
     "_name": "ไทย",
@@ -214,6 +223,15 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "band.preset": "ชุด {name} · ใช้ skill ที่ติดตั้งเอง {count} จาก {total} ตัว",
     "preset.rename": "เปลี่ยนชื่อ",
     "preset.renamed": "เปลี่ยนชื่อชุด \"{from}\" เป็น \"{to}\" แล้ว",
-    "preset.nameTaken": "มีชุดชื่อ \"{name}\" อยู่แล้ว ใช้ชื่ออื่น"
+    "preset.nameTaken": "มีชุดชื่อ \"{name}\" อยู่แล้ว ใช้ชื่ออื่น",
+    "manage.newSessionProject": "session ใหม่ในโปรเจกต์นี้ ({folder})",
+    "start.set": "ชุด: {name}",
+    "manage.startHint": "เลือกชุด = ใช้เฉพาะโปรเจกต์นี้ · แบบอื่นใช้กับทุกโปรเจกต์",
+    "preset.edit": "แก้ไข",
+    "edit.banner": "กำลังแก้ชุด {name}",
+    "edit.save": "บันทึก",
+    "edit.cancel": "ยกเลิก",
+    "edit.saved": "บันทึกชุด \"{name}\" แล้ว",
+    "edit.cancelled": "ยกเลิกการแก้ชุด \"{name}\""
   }
 }

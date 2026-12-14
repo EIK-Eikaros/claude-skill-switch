@@ -137,6 +137,9 @@ const presetDraft = atom({ plugin: 'switch-skill', key: 'presetDraft' } as const
 // ชุดที่กำลังเปลี่ยนชื่อ ('' = ไม่มี) และชื่อที่พิมพ์อยู่
 const renaming = atom({ plugin: 'switch-skill', key: 'renaming' } as const, '')
 const renameDraft = atom({ plugin: 'switch-skill', key: 'renameDraft' } as const, '')
+// ชุดที่กำลังแก้ ('' = ไม่ได้แก้) และสวิตช์ก่อนเริ่มแก้ (ไว้คืนตอนยกเลิก)
+const editingSet = atom({ plugin: 'switch-skill', key: 'editingSet' } as const, '')
+const editBackup = atom({ plugin: 'switch-skill', key: 'editBackup' } as const, [] as string[])
 
 function readPresets(value: unknown): Preset[] {
   if (!Array.isArray(value)) return []
@@ -186,10 +189,22 @@ async function savePreset($: EngineInterface, rawName: string): Promise<boolean>
   return true
 }
 
+/** บันทึกสวิตช์ตอนนี้ลงชุดที่มีอยู่ (คงลำดับและชื่อ) */
+async function overwritePreset($: EngineInterface, name: string): Promise<void> {
+  const offNow = new Set(await read($, disabled))
+  let all = (await read($, skills)) as readonly SkillInfo[]
+  if (all.length === 0) all = await loadSkills($)
+  const on = all.map(x => x.name).filter(n => !offNow.has(n)).sort()
+  const next = (await read($, presets)).map(p => (p.name === name ? { name, on } : p))
+  await update($, presets, () => next)
+  await $.store.set(STORE_PRESETS, next)
+}
+
 async function deletePreset($: EngineInterface, name: string): Promise<void> {
   const next = (await read($, presets)).filter(p => p.name !== name)
   await update($, presets, () => next)
   await $.store.set(STORE_PRESETS, next)
+  if ((await read($, editingSet)) === name) await update($, editingSet, () => '')
   // โปรเจกต์ที่ผูกกับชุดนี้ กลับไปใช้ค่าเริ่มต้น
   const projects = Object.fromEntries(Object.entries(await read($, projectPresets)).filter(([, v]) => v !== name))
   await update($, projectPresets, () => projects)
@@ -209,6 +224,7 @@ async function renamePreset($: EngineInterface, from: string, rawTo: string): Pr
   const projects = Object.fromEntries(Object.entries(await read($, projectPresets)).map(([k, v]) => [k, v === from ? to : v]))
   await update($, projectPresets, () => projects)
   await $.store.set(STORE_PROJECTS, projects)
+  if ((await read($, editingSet)) === from) await update($, editingSet, () => to)
   return 'ok'
 }
 
@@ -854,6 +870,7 @@ export const register: Register = on => {
     const groupsOpen = new Set(await read($, openGroups))
     const view = (await read($, filter)) as Filter
     const settingsOpen = await read($, isSettingsOpen)
+    const editing = await read($, editingSet)
     const offSet = new Set(off)
 
     void view
@@ -911,7 +928,7 @@ export const register: Register = on => {
     // แตะแถวเพื่อเปิด/ปิด ระหว่าง session: เปิดแล้วให้ Claude ใช้ในข้อความถัดไปเลย
     const toggleRow = async (name: string, isOff: boolean) => {
       await toggleMany([name], !isOff)
-      if (isOff && !welcome) {
+      if (isOff && !welcome && !editing) {
         await update($, useNext, l => (l.includes(name) ? l : [...l, name]))
         $.ui.toast(t('toast.useNext', { name: shortName(name) }))
       } else if (!isOff) {
@@ -1197,6 +1214,18 @@ export const register: Register = on => {
                     </Text>
                   </Box>
                   <Button
+                    key={`preset-edit:${p.name}`}
+                    plain
+                    dimColor
+                    label={t('preset.edit')}
+                    onPress={async () => {
+                      await update($, editBackup, () => [...offSet])
+                      await setDisabled($, () => presetOff(p, all.map(x => x.name)))
+                      await update($, editingSet, () => p.name)
+                      await update($, isSettingsOpen, () => false)
+                    }}
+                  />
+                  <Button
                     key={`preset-rename-start:${p.name}`}
                     plain
                     dimColor
@@ -1222,35 +1251,30 @@ export const register: Register = on => {
             )}
           </Box>
 
-          {dir && presetList.length > 0 && (
-            <Box flexDirection="column" gap={1} paddingX="xs">
-              <Text bold>{t('project.title', { folder: folderName(dir) })}</Text>
-              <Select
-                key="project-preset"
-                label={t('project.startWith')}
-                value={projectName && presetList.some(p => p.name === projectName) ? projectName : PRESET_NONE}
-                options={[
-                  { value: PRESET_NONE, label: t('project.none') },
-                  ...presetList.map(p => ({ value: p.name, label: p.name })),
-                ]}
-                onSelect={async value => {
-                  await setProjectPreset($, value)
-                  $.ui.toast(value === PRESET_NONE ? t('project.cleared') : t('project.set', { name: value, folder: folderName(dir) }))
-                }}
-              />
-              <Text dimColor size="footnote">{t('project.hint')}</Text>
-            </Box>
-          )}
-
           <Box flexDirection="column" gap={1} paddingX="xs">
-            <Text bold>{t('manage.newSession')}</Text>
+            <Text bold>{dir ? t('manage.newSessionProject', { folder: folderName(dir) }) : t('manage.newSession')}</Text>
             <Select
               key="start-mode"
               label={t('manage.startWith')}
-              value={mode}
-              options={START_MODES.map(id => ({ value: id, label: startLabel(id) }))}
-              onSelect={value => void chooseStartMode($, value as StartMode)}
+              value={dir && projectName && presetList.some(p => p.name === projectName) ? `set:${projectName}` : mode}
+              options={[
+                ...START_MODES.map(id => ({ value: id, label: startLabel(id) })),
+                ...(dir ? presetList.map(p => ({ value: `set:${p.name}`, label: t('start.set', { name: p.name }) })) : []),
+              ]}
+              onSelect={async value => {
+                if (value.startsWith('set:')) {
+                  // ชุด: ผูกกับโปรเจกต์นี้เท่านั้น
+                  const name = value.slice(4)
+                  await setProjectPreset($, name)
+                  $.ui.toast(t('project.set', { name, folder: folderName(dir) }))
+                  return
+                }
+                // แบบอื่น: ใช้กับทุกโปรเจกต์ และโปรเจกต์นี้เลิกผูกชุด
+                if (projectName) await setProjectPreset($, PRESET_NONE)
+                await chooseStartMode($, value as StartMode)
+              }}
             />
+            {dir && presetList.length > 0 && <Text dimColor size="footnote">{t('manage.startHint')}</Text>}
             <Button
               key="ask-toggle"
               plain
@@ -1352,7 +1376,36 @@ export const register: Register = on => {
           )}
         </Box>
 
-        {presetRow}
+        {editing ? (
+          <Box flexDirection="row" alignItems="center" gap={1} flexWrap="wrap" paddingX="xs">
+            <Box flexGrow={1} flexShrink={1}>
+              <Text bold>{t('edit.banner', { name: editing })}</Text>
+            </Box>
+            <Button
+              key="edit-save"
+              variant="primary"
+              label={t('edit.save')}
+              onPress={async () => {
+                await overwritePreset($, editing)
+                await update($, editingSet, () => '')
+                $.ui.toast(t('edit.saved', { name: editing }))
+              }}
+            />
+            <Button
+              key="edit-cancel"
+              plain
+              label={t('edit.cancel')}
+              onPress={async () => {
+                const backup = await read($, editBackup)
+                await setDisabled($, () => [...backup])
+                await update($, editingSet, () => '')
+                $.ui.toast(t('edit.cancelled', { name: editing }))
+              }}
+            />
+          </Box>
+        ) : (
+          presetRow
+        )}
 
         <Box flexDirection="column">
           {mineNames.length > 0 && search}

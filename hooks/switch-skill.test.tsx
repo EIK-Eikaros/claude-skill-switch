@@ -606,8 +606,14 @@ test('ชุดของโปรเจกต์: session ใหม่ในโ�
   await $.command.run(RUN as any)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await ui.press({ key: 'manage' })
-  await ui.select({ key: 'project-preset', value: 'เว็บ' })
+  // ตัวเลือกเดียว: เลือกชุด = ผูกกับโปรเจกต์นี้
+  expect(await ui.find({ key: 'project-preset' })).toBeUndefined()
+  await ui.select({ key: 'start-mode', value: 'set:เว็บ' })
   expect(store.get('projectPresets')).toEqual({ '/proj': 'เว็บ' })
+  // เลือกแบบอื่น = เลิกผูก และตั้งค่าเริ่มต้นของทุกโปรเจกต์
+  await ui.select({ key: 'start-mode', value: 'all' })
+  expect(store.get('projectPresets')).toEqual({})
+  expect(store.get('startMode')).toBe('all')
   await ui.unmount()
 })
 
@@ -700,5 +706,36 @@ test('เปลี่ยนชื่อชุด: โปรเจกต์ที
   expect((store.get('presets') as any[]).map(p => p.name)).toEqual(['ใหม่', 'อื่น'])
   expect(store.get('projectPresets')).toEqual({ '/proj': 'ใหม่' })
   expect(await ui.find({ key: 'preset-rename-start:ใหม่' })).toBeDefined()
+  await ui.unmount()
+})
+
+test('แก้ skill ในชุด: บันทึกทับ หรือยกเลิกแล้วสวิตช์กลับเหมือนเดิม', async ($, on) => {
+  const store = engine(on, { presets: [{ name: 'วิดีโอ', on: ['caveman:caveman'] }] })
+  await $.session.start({ cwd: '/proj', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // ก่อนแก้: ทุกตัวเปิด
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'preset-edit:วิดีโอ' })
+  // กลับหน้าหลัก สวิตช์ตามชุด มีปุ่มบันทึก/ยกเลิก แทนแถวชุด
+  expect(await ui.find({ key: 'edit-save' })).toBeDefined()
+  expect(await ui.find({ key: 'preset:วิดีโอ' })).toBeUndefined()
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+  // ยกเลิก: ชุดไม่เปลี่ยน สวิตช์กลับเป็นทุกตัวเปิด
+  await ui.press({ key: 'skill:my-notes' })
+  await ui.press({ key: 'edit-cancel' })
+  expect((store.get('presets') as any[])[0].on).toEqual(['caveman:caveman'])
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toBeUndefined()
+  expect(await ui.find({ key: 'preset:วิดีโอ' })).toBeDefined()
+  // แก้แล้วบันทึก: เพิ่ม my-notes เข้าชุด
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'preset-edit:วิดีโอ' })
+  await ui.press({ key: 'skill:my-notes' })
+  await ui.press({ key: 'edit-save' })
+  const on2 = (store.get('presets') as any[])[0].on
+  expect(on2).toContain('my-notes')
+  expect(on2).toContain('caveman:caveman')
+  expect(on2).not.toContain('anthropic-skills:pdf')
+  expect(await ui.find({ key: 'edit-save' })).toBeUndefined()
   await ui.unmount()
 })

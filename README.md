@@ -11,8 +11,8 @@ A Claude Code mod that lets you turn skills on and off one at a time, and choose
 - **Search** filters as you type. "Clear" empties the box.
 - **Turn a skill on mid-session** and Claude calls it with your next message. **Turn it off** and Claude stops following it and answers normally.
 - **New sessions:** pick how they start under "Manage ›": Claude's default skills only (the default), your last choice, or everything on. The pane can open at the start of each session, and your first message waits until you press "Start", then comes back to the prompt box for you to send with Enter.
-- **Skill sets:** set the switches, press "+ Save as set" and name it. Each set becomes a button under the three-way switch; one press switches everything to that set. A set remembers the skills that are on, so skills installed later stay off in it. Rename or delete sets under "Manage ›". When the switches match a set, the band above the prompt box shows its name.
-- **Per-project start:** under "Manage ›", pick the set that new sessions in the current folder start with. Other folders use the default.
+- **Skill sets:** set the switches, press "+ Save as set" and name it. Each set becomes a button under the three-way switch; one press switches everything to that set. A set remembers the skills that are on, so skills installed later stay off in it. Edit, rename or delete sets under "Manage ›". Edit takes you back to the switches with Save and Cancel. When the switches match a set, the band above the prompt box shows its name.
+- **Per-project start:** under "Manage ›", "Start with" also lists your sets. Picking a set applies to the current folder only; the other choices apply to every project.
 - **Language:** Thai or English, from the dropdown at the top right of the pane, or `/sk lang en`. Strings live in `locales/<code>.json`; adding a file adds a language.
 
 ## Commands
@@ -76,8 +76,8 @@ mod สำหรับ Claude Code: พิมพ์ `/sk` เพื่อเป�
 ## ชุด skill
 
 - ตั้งสวิตช์ตามต้องการ กด "+ บันทึกเป็นชุด" แล้วตั้งชื่อ (ชื่อซ้ำ = บันทึกทับ) ชุดจำ skill ที่เปิด: skill ที่ติดตั้งทีหลังจะปิดอยู่ในชุดเดิม
-- แต่ละชุดเป็นปุ่มใต้สวิตช์สามทาง กดครั้งเดียวสลับทั้งชุด เปลี่ยนชื่อหรือลบได้ในหน้า "จัดการ"
-- ในหน้า "จัดการ" เลือกชุดของโปรเจกต์นี้ได้: session ใหม่ในโฟลเดอร์นั้นจะเริ่มด้วยชุดนั้น โฟลเดอร์อื่นใช้ค่าเริ่มต้น
+- แต่ละชุดเป็นปุ่มใต้สวิตช์สามทาง กดครั้งเดียวสลับทั้งชุด แก้ไข เปลี่ยนชื่อ หรือลบได้ในหน้า "จัดการ" กดแก้ไขแล้วจะกลับไปที่สวิตช์ พร้อมปุ่มบันทึกและยกเลิก
+- ในหน้า "จัดการ" ช่อง "เริ่มด้วย" เลือกชุดได้: session ใหม่ในโฟลเดอร์นั้นจะเริ่มด้วยชุดนั้น ตัวเลือกอื่นใช้กับทุกโปรเจกต์
 
 ## session ใหม่เริ่มแบบไหน (เลือกในหน้า "จัดการ")
 

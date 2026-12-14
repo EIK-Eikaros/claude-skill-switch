@@ -104,5 +104,14 @@
   "band.preset": "ชุด {name} · ใช้ skill ที่ติดตั้งเอง {count} จาก {total} ตัว",
   "preset.rename": "เปลี่ยนชื่อ",
   "preset.renamed": "เปลี่ยนชื่อชุด \"{from}\" เป็น \"{to}\" แล้ว",
-  "preset.nameTaken": "มีชุดชื่อ \"{name}\" อยู่แล้ว ใช้ชื่ออื่น"
+  "preset.nameTaken": "มีชุดชื่อ \"{name}\" อยู่แล้ว ใช้ชื่ออื่น",
+  "manage.newSessionProject": "session ใหม่ในโปรเจกต์นี้ ({folder})",
+  "start.set": "ชุด: {name}",
+  "manage.startHint": "เลือกชุด = ใช้เฉพาะโปรเจกต์นี้ · แบบอื่นใช้กับทุกโปรเจกต์",
+  "preset.edit": "แก้ไข",
+  "edit.banner": "กำลังแก้ชุด {name}",
+  "edit.save": "บันทึก",
+  "edit.cancel": "ยกเลิก",
+  "edit.saved": "บันทึกชุด \"{name}\" แล้ว",
+  "edit.cancelled": "ยกเลิกการแก้ชุด \"{name}\""
 }
