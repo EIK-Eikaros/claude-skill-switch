@@ -134,7 +134,7 @@
   "stats.sortCount": "Most used",
   "stats.unusedHint": "Skills that are on but never used cost about {tokens} tokens per message",
   "stats.offTag": "off",
-  "stats.tokens": "~{tokens} tokens",
+  "stats.tokens": "~{tokens} tokens/message",
   "stats.used": "used {count} times · last {ago}",
   "stats.neverUsed": "never used",
   "stats.since": "Counting started {ago}. Nothing earlier is recorded",

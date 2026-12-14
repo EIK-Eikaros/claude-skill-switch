@@ -134,7 +134,7 @@
   "stats.sortCount": "ใช้บ่อยสุด",
   "stats.unusedHint": "skill ที่เปิดอยู่แต่ยังไม่เคยใช้ กินรวมราว {tokens} token ต่อข้อความ",
   "stats.offTag": "ปิดอยู่",
-  "stats.tokens": "~{tokens} token",
+  "stats.tokens": "~{tokens} token/ข้อความ",
   "stats.used": "ใช้ {count} ครั้ง · ล่าสุด {ago}",
   "stats.neverUsed": "ยังไม่เคยใช้",
   "stats.since": "เริ่มนับเมื่อ {ago} ประวัติก่อนหน้านั้นไม่มี",
