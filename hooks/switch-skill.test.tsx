@@ -950,3 +950,14 @@ test('เปิดแล้วใช้เลย: ตอนแก้ชุดไ
   await ui.unmount()
   expect(await sent($, 'ต่อ')).not.toMatch(/ใช้ทันที/)
 })
+
+test('มีเฉพาะ >sk ติดกันที่ทำงาน: sk เฉยๆ, "> sk", ">skip" ส่งต่อให้โมเดลตามปกติ', async ($, on) => {
+  engine(on)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await $.prompt.submit({ text: 'เริ่ม', origin: { kind: 'composer' } } as any)
+  for (const text of ['sk', 'sk off caveman', '> sk', '> sk off caveman', '>skip', 'ใช้ sk หน่อย']) {
+    const out = await $.prompt.submit({ text, origin: { kind: 'composer' } } as any)
+    expect((out as any).drop).toBeUndefined()
+  }
+  expect((await $.prompt.submit({ text: '>sk', origin: { kind: 'composer' } } as any) as any).drop).toBeDefined()
+})

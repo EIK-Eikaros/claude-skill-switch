@@ -14,8 +14,8 @@ import type { SkillInfo } from '../types'
 
 const PANE = 'switch-skill'
 const COMMAND = 'sk'
-// พิมพ์ ">sk" (ไม่มี /) เพื่อใช้งานโดยไม่ส่งอะไรให้โมเดล
-const QUICK = /^>\s*sk(?:\s+([\s\S]*))?$/i
+// พิมพ์ ">sk" ติดกัน (ไม่มี /) เพื่อใช้งานโดยไม่ส่งอะไรให้โมเดล: "sk" เฉยๆ หรือ "> sk" ไม่นับ
+const QUICK = /^>sk(?:\s+([\s\S]*))?$/i
 const STORE_DISABLED = 'disabled'
 const STORE_PERSIST = 'isPersistent'
 
