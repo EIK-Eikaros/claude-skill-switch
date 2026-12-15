@@ -48,6 +48,7 @@ declare module 'claude-code' {
       bandHidden: string
       isPaneWaiting: boolean
       readyCount: number
+      draftText: string
     }
   }
 }

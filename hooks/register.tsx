@@ -113,6 +113,8 @@ const isSettingsOpen = atom({ plugin: 'switch-skill', key: 'isSettingsOpen' } as
 const isPaneWaiting = atom({ plugin: 'switch-skill', key: 'isPaneWaiting' } as const, false)
 // นับทุกครั้งที่ตั้งค่า session เสร็จ: แถบที่วาดไปก่อนหน้านั้นจะวาดใหม่
 const readyCount = atom({ plugin: 'switch-skill', key: 'readyCount' } as const, 0)
+// ข้อความที่พิมพ์ค้างไว้ตอนกด Tab ไปหน้าต่าง (คืนให้เมื่อหน้าต่างปิดหรือเสียโฟกัส)
+const draftText = atom({ plugin: 'switch-skill', key: 'draftText' } as const, '')
 const bandHidden = atom({ plugin: 'switch-skill', key: 'bandHidden' } as const, '')
 // ข้อความแรกของ session ใหม่ที่พักไว้ จนกว่าจะกด "เริ่มใช้งาน"
 const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, '')
@@ -967,6 +969,30 @@ export async function paneKey($: EngineInterface, key: string, shift = false): P
   return false
 }
 
+/** คืนข้อความที่พักไว้ ต่อด้วยสิ่งที่ผู้ใช้พิมพ์ไปแล้วหลังออกจากหน้าต่าง: true = ไม่มีอะไรค้างแล้ว */
+async function restoreDraft($: EngineInterface): Promise<boolean> {
+  const text = await read($, draftText)
+  if (!text) return true
+  const pane = (await $.ui.panes()).find(x => x.id === PANE)
+  if (pane?.isFocused) return false
+  const now = (await $.prompt.read()).text
+  const filled = await $.prompt.fill({ text: text + now, mode: 'replace' })
+  if (!filled.isFilled) return false
+  await update($, draftText, () => '')
+  return true
+}
+
+/** เฝ้าจนออกจากหน้าต่าง (Esc, คลิกที่อื่น หรือกดเริ่มใช้งาน) แล้วคืนข้อความ */
+function watchDraft($: EngineInterface): void {
+  const timer = $.clock.every(150, async () => {
+    try {
+      if (await restoreDraft($)) timer.cancel()
+    } catch {
+      // รอบนี้คืนไม่ได้: ลองใหม่รอบหน้า
+    }
+  })
+}
+
 async function finishWelcome($: EngineInterface): Promise<void> {
   await update($, isWelcome, () => false)
   const off = await read($, disabled)
@@ -1015,6 +1041,8 @@ export const register: Register = on => {
       argumentHint: t('cmd.argHint'),
     })
     await getDisabled($)
+    // mod โหลดใหม่ระหว่างที่พักข้อความไว้: เฝ้าต่อ
+    if (await read($, draftText)) watchDraft($)
     try {
       await loadStats($)
     } catch {
@@ -1068,12 +1096,25 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  // เทอร์มินัล: Tab ที่ช่องพิมพ์ว่าง ขณะหน้าต่างเปิดอยู่ = ย้ายโฟกัสไปหน้าต่าง
-  // (มีข้อความอยู่ หรือหน้าต่างไม่ได้เปิด: Tab ทำงานตามปกติของ Claude Code)
+  // เทอร์มินัล: Tab ที่ช่องพิมพ์ ขณะหน้าต่างเปิดอยู่ = ย้ายโฟกัสไปหน้าต่าง
+  // (กำลังเติมคำสั่งหรือชื่อไฟล์อยู่ หรือหน้าต่างไม่ได้เปิด: Tab ทำงานตามปกติของ Claude Code)
   on('ui.key', { component: 'Prompt', key: 'tab' }, async ($, e, next) => {
-    if (e.shift || e.ctrl || e.meta) return next(e)
+    if (e.shift || e.ctrl || e.meta || e.action?.startsWith('autocomplete:')) return next(e)
     const pane = (await $.ui.panes()).find(x => x.id === PANE)
-    if (!pane || pane.isFocused || (await $.prompt.read()).text) return next(e)
+    if (!pane || pane.isFocused) return next(e)
+    const { text } = await $.prompt.read()
+    // รูปหรือข้อความยาวที่วางไว้เป็นแค่ป้ายในช่องพิมพ์: พักแล้วคืนไม่ครบ จึงไม่แตะ
+    if (/\[(Image|Pasted text) #\d+/.test(text)) return next(e)
+    if (text) {
+      // แอปให้โฟกัสเฉพาะตอนช่องพิมพ์ว่าง: พักข้อความไว้ก่อน คืนให้เมื่อออกจากหน้าต่าง
+      await update($, draftText, () => text)
+      const cleared = await $.prompt.fill({ text: '', mode: 'replace' })
+      if (!cleared.isFilled) {
+        await update($, draftText, () => '')
+        return next(e)
+      }
+      watchDraft($)
+    }
     const opened = await $.ui.open({ id: PANE, title: pane.title, focus: true, closeOnEscape: true, holdToasts: true })
     await update($, isPaneWaiting, () => !opened.isPlaced)
     return {}
@@ -1177,6 +1218,10 @@ export const register: Register = on => {
     // อ่าน readyCount ไว้ เพื่อให้แถบวาดใหม่เองเมื่อค่าพร้อม
     await read($, readyCount)
     if (!isRestored) return next(e)
+    if (await read($, draftText)) {
+      const { Text } = $.ui.resolve(e)
+      return <Text dimColor>{t('band.draftHeld')}</Text>
+    }
     if (e.surface === 'terminal' && (await read($, isPaneWaiting)) && (await read($, isWelcome))) {
       const { Text } = $.ui.resolve(e)
       return <Text color="warning">{t('band.pickSkills')}</Text>

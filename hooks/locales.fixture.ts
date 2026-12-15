@@ -150,7 +150,8 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "autoUse.on": "use now",
     "autoUse.off": "just on",
     "autoUse.guess": "(guessed from description)",
-    "band.pickSkills": "Press Tab to choose skills for this session"
+    "band.pickSkills": "Press Tab to choose skills for this session",
+    "band.draftHeld": "Your draft comes back when you leave the Skill pane"
   },
   "th": {
     "_name": "ไทย",
@@ -302,6 +303,7 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "autoUse.on": "ใช้เลย",
     "autoUse.off": "แค่เปิด",
     "autoUse.guess": "(เดาจากคำอธิบาย)",
-    "band.pickSkills": "กด Tab เพื่อเลือก skill ของ session นี้"
+    "band.pickSkills": "กด Tab เพื่อเลือก skill ของ session นี้",
+    "band.draftHeld": "ข้อความที่พิมพ์ค้างไว้จะกลับมาเมื่อออกจากหน้าต่าง Skill"
   }
 }

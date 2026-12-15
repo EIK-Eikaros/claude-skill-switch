@@ -148,5 +148,6 @@
   "autoUse.on": "ใช้เลย",
   "autoUse.off": "แค่เปิด",
   "autoUse.guess": "(เดาจากคำอธิบาย)",
-  "band.pickSkills": "กด Tab เพื่อเลือก skill ของ session นี้"
+  "band.pickSkills": "กด Tab เพื่อเลือก skill ของ session นี้",
+  "band.draftHeld": "ข้อความที่พิมพ์ค้างไว้จะกลับมาเมื่อออกจากหน้าต่าง Skill"
 }
