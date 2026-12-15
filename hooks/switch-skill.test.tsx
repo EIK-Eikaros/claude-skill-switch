@@ -283,7 +283,7 @@ test('แถบเหนือช่องพิมพ์: นับเฉพา
   await $.command.run(run('off caveman my-notes'))
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     ui = await $.ui.mount({ ...BAND, surface } as any)
-    expect(await ui.find({ type: 'Text', text: /ใช้ skill ที่ติดตั้งเอง 2 จาก 4 ตัว/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /เปิด skill ที่ติดตั้งเองอยู่ 2 จาก 4 ตัว/ })).toBeDefined()
     await ui.unmount()
   }
   ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
@@ -686,7 +686,7 @@ test('แถบเหนือช่องพิมพ์บอกชื่อ�
   const band2 = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
   const text = JSON.stringify(await band2.find({}))
   expect(text).not.toMatch(/ชุด วิดีโอ/)
-  expect(text).toMatch(/ใช้ skill ที่ติดตั้งเอง 2 จาก/)
+  expect(text).toMatch(/เปิด skill ที่ติดตั้งเองอยู่ 2 จาก/)
   await band2.unmount()
 })
 
