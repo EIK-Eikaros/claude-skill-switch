@@ -56,7 +56,7 @@ function engine(on: any, seed: Record<string, unknown> = {}, usage: unknown = { 
   })
   on('ui.open', (_: unknown, e: any) => {
     opened.push(e)
-    return { value: { isPlaced: true } }
+    return { value: seed.isNarrow ? { isPlaced: false, reason: 'narrow' } : { isPlaced: true } }
   })
   on('ui.close', (_: unknown, e: any) => {
     closed.push(e)
@@ -970,3 +970,45 @@ test('เทอร์มินัล: ลูกศรขึ้นลงเดิ
   // ช่องค้นหาต้องเลื่อนเคอร์เซอร์ซ้ายขวาได้ตามปกติ
   expect(arrowAction('left', 'search')).toBeUndefined()
 })
+
+test('แถบถูกวาดก่อน session.start: ยังตั้งค่า session ใหม่ได้ครบ', async ($, on) => {
+  const store = engine(on, { askOnStart: true })
+  store.delete('startMode')
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' } as any)
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  await band.unmount()
+  expect((await $.tool.call({ tool: 'Skill', skill: 'my-notes' })).deny).toMatch(/ถูกปิด/)
+  const held = await $.prompt.submit({ text: 'งานแรก', origin: { kind: 'composer' } } as any)
+  expect((held as any).drop).toMatch(/พักข้อความไว้ก่อน/)
+})
+
+test('เทอร์มินัลแคบ: หน้าเลือก skill เปิดเองไม่ได้ แถบบอกให้กด Tab', async ($, on) => {
+  const store = engine(on, { askOnStart: true, isNarrow: true })
+  store.delete('startMode')
+  on('ui.render', ($: any, e: any) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>engine</Text>
+  })
+  await $.session.start({ cwd: '/', surface: 'terminal', isInteractive: true })
+  const band = await $.ui.mount({ ...BAND, surface: 'terminal' } as any)
+  expect(await band.find({ type: 'Text', text: /กด Tab เพื่อเลือก skill/ })).toBeDefined()
+  await band.unmount()
+})
+
+for (const surface of ['desktop', 'terminal'] as const) {
+  test(`แถบที่วาดก่อน session.start วาดใหม่เองเมื่อค่าพร้อม (${surface})`, async ($, on) => {
+    engine(on, { startMode: 'remember', disabled: ['caveman:caveman'] })
+    on('ui.render', ($: any, e: any) => {
+      const { Text } = $.ui.resolve(e)
+      return <Text>engine</Text>
+    })
+    const band = await $.ui.mount({ ...BAND, surface } as any)
+    await $.session.start({ cwd: '/', surface, isInteractive: true })
+    expect(await band.find({ key: 'band-close' })).toBeDefined()
+    await band.unmount()
+  })
+}

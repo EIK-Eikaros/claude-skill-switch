@@ -149,7 +149,8 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "autoUse.hint": "For ticked skills, Claude calls them with your next message right after you turn them on (good for mode skills like caveman). Others are just made available.",
     "autoUse.on": "use now",
     "autoUse.off": "just on",
-    "autoUse.guess": "(guessed from description)"
+    "autoUse.guess": "(guessed from description)",
+    "band.pickSkills": "Press Tab to choose skills for this session"
   },
   "th": {
     "_name": "ไทย",
@@ -300,6 +301,7 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "autoUse.hint": "ตัวที่ติ๊กไว้ Claude จะเรียกใช้ในข้อความถัดไปทันทีที่คุณเปิด (เหมาะกับ skill แบบโหมด เช่น caveman) ตัวอื่นแค่เปิดไว้ให้เรียกได้",
     "autoUse.on": "ใช้เลย",
     "autoUse.off": "แค่เปิด",
-    "autoUse.guess": "(เดาจากคำอธิบาย)"
+    "autoUse.guess": "(เดาจากคำอธิบาย)",
+    "band.pickSkills": "กด Tab เพื่อเลือก skill ของ session นี้"
   }
 }

@@ -109,6 +109,10 @@ const filter = atom({ plugin: 'switch-skill', key: 'filter' } as const, 'all' as
 const isSettingsOpen = atom({ plugin: 'switch-skill', key: 'isSettingsOpen' } as const, false)
 // ชุดที่เลือกเองล่าสุด (ตำแหน่งกลางของสวิตช์สามทาง)
 // แถบเหนือช่องพิมพ์ถูกปิดไว้ตอนใช้ skill ของตัวเองอยู่กี่ตัว (-1 = ยังไม่ปิด) — จำนวนเปลี่ยนแล้วขึ้นใหม่
+// หน้าเลือก skill รอเปิดอยู่: Claude Code ไม่วางหน้าต่างที่เปิดเองในเทอร์มินัลที่แคบกว่า 144 คอลัมน์
+const isPaneWaiting = atom({ plugin: 'switch-skill', key: 'isPaneWaiting' } as const, false)
+// นับทุกครั้งที่ตั้งค่า session เสร็จ: แถบที่วาดไปก่อนหน้านั้นจะวาดใหม่
+const readyCount = atom({ plugin: 'switch-skill', key: 'readyCount' } as const, 0)
 const bandHidden = atom({ plugin: 'switch-skill', key: 'bandHidden' } as const, '')
 // ข้อความแรกของ session ใหม่ที่พักไว้ จนกว่าจะกด "เริ่มใช้งาน"
 const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, '')
@@ -649,6 +653,7 @@ async function getDisabled($: EngineInterface): Promise<string[]> {
     } catch {
       isRestored = true // อ่านค่าสำรองไม่ได้: ใช้ค่าที่มีอยู่
     }
+    if (isRestored) await update($, readyCount, n => n + 1)
   }
   return [...(await read($, disabled))]
 }
@@ -708,6 +713,7 @@ async function openPane($: EngineInterface, focus = false): Promise<boolean> {
       ? { id: PANE, title, focus: true as const }
       : { id: PANE, title }
   const opened = await $.ui.open(args)
+  await update($, isPaneWaiting, () => !opened.isPlaced)
   // โฟกัสเป็นแค่คำขอ: แอปให้เฉพาะตอนช่องพิมพ์ว่าง แต่ข้อความที่ถูก drop (">sk") ถูกคืนกลับช่องพิมพ์
   // จึงล้าง ">sk" ออกก่อน แล้วขอซ้ำ (เฉพาะถ้าหน้าต่างยังเปิดอยู่และยังไม่ได้โฟกัส)
   if (args.focus) {
@@ -1067,8 +1073,9 @@ export const register: Register = on => {
   on('ui.key', { component: 'Prompt', key: 'tab' }, async ($, e, next) => {
     if (e.shift || e.ctrl || e.meta) return next(e)
     const pane = (await $.ui.panes()).find(x => x.id === PANE)
-    if (!pane?.isShown || pane.isFocused || (await $.prompt.read()).text) return next(e)
-    await $.ui.open({ id: PANE, title: pane.title, focus: true, closeOnEscape: true, holdToasts: true })
+    if (!pane || pane.isFocused || (await $.prompt.read()).text) return next(e)
+    const opened = await $.ui.open({ id: PANE, title: pane.title, focus: true, closeOnEscape: true, holdToasts: true })
+    await update($, isPaneWaiting, () => !opened.isPlaced)
     return {}
   }).catch(($, e, next) => next(e))
 
@@ -1166,6 +1173,14 @@ export const register: Register = on => {
     if (e.props.hasSurvey) return next(e)
     await ensureLocales($)
     LANG = await read($, lang)
+    // session.start ยังตั้งค่าไม่เสร็จ: ห้ามตั้งค่าจากตรงนี้ (ตอนวาดเขียน state ไม่ได้ ค่าจะหายทั้ง session)
+    // อ่าน readyCount ไว้ เพื่อให้แถบวาดใหม่เองเมื่อค่าพร้อม
+    await read($, readyCount)
+    if (!isRestored) return next(e)
+    if (e.surface === 'terminal' && (await read($, isPaneWaiting)) && (await read($, isWelcome))) {
+      const { Text } = $.ui.resolve(e)
+      return <Text color="warning">{t('band.pickSkills')}</Text>
+    }
     const off = await getDisabled($)
     let all = (await read($, skills)) as readonly SkillInfo[]
     // วาดอย่างเดียว เขียน state ไม่ได้: ยังไม่มีรายการก็อ่านสด ๆ

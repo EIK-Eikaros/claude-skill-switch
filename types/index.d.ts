@@ -46,6 +46,8 @@ declare module 'claude-code' {
       isAutoUseOpen: boolean
       heldPrompt: string
       bandHidden: string
+      isPaneWaiting: boolean
+      readyCount: number
     }
   }
 }

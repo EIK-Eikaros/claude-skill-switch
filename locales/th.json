@@ -147,5 +147,6 @@
   "autoUse.hint": "ตัวที่ติ๊กไว้ Claude จะเรียกใช้ในข้อความถัดไปทันทีที่คุณเปิด (เหมาะกับ skill แบบโหมด เช่น caveman) ตัวอื่นแค่เปิดไว้ให้เรียกได้",
   "autoUse.on": "ใช้เลย",
   "autoUse.off": "แค่เปิด",
-  "autoUse.guess": "(เดาจากคำอธิบาย)"
+  "autoUse.guess": "(เดาจากคำอธิบาย)",
+  "band.pickSkills": "กด Tab เพื่อเลือก skill ของ session นี้"
 }
