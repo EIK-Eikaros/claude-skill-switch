@@ -1062,6 +1062,16 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
+  // เทอร์มินัล: Tab ที่ช่องพิมพ์ว่าง ขณะหน้าต่างเปิดอยู่ = ย้ายโฟกัสไปหน้าต่าง
+  // (มีข้อความอยู่ หรือหน้าต่างไม่ได้เปิด: Tab ทำงานตามปกติของ Claude Code)
+  on('ui.key', { component: 'Prompt', key: 'tab' }, async ($, e, next) => {
+    if (e.shift || e.ctrl || e.meta) return next(e)
+    const pane = (await $.ui.panes()).find(x => x.id === PANE)
+    if (!pane?.isShown || pane.isFocused || (await $.prompt.read()).text) return next(e)
+    await $.ui.open({ id: PANE, title: pane.title, focus: true, closeOnEscape: true, holdToasts: true })
+    return {}
+  }).catch(($, e, next) => next(e))
+
   // Space = สลับสวิตช์ที่โฟกัสอยู่; Enter บนสวิตช์ในหน้าเริ่ม session = เริ่มใช้งาน
   on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.ctrl || e.meta) return next(e)
