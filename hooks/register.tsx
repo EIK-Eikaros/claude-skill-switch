@@ -702,13 +702,29 @@ async function openPane($: EngineInterface, focus = false): Promise<boolean> {
   // เทอร์มินัล: เปิดแบบกล่องโต้ตอบ ลูกศรขึ้นลงเดินไปตามปุ่มได้ (Esc ปิด, toast รอจนปิดหน้าต่าง)
   const surfaces = await $.session.surfaces().catch(() => [] as string[])
   const isTerminal = surfaces.length > 0 && surfaces.every(x => x === 'terminal')
-  const opened = await $.ui.open(
-    isTerminal
-      ? { id: PANE, title, focus: true, closeOnEscape: true, holdToasts: true }
-      : focus
-        ? { id: PANE, title, focus: true }
-        : { id: PANE, title },
-  )
+  const args = isTerminal
+    ? { id: PANE, title, focus: true as const, closeOnEscape: true as const, holdToasts: true as const }
+    : focus
+      ? { id: PANE, title, focus: true as const }
+      : { id: PANE, title }
+  const opened = await $.ui.open(args)
+  // โฟกัสเป็นแค่คำขอ: ตอนที่ hook ทำงาน ช่องพิมพ์ยังมีข้อความ (">sk" หรือ "/sk") จึงอาจถูกปฏิเสธ
+  // เปิดซ้ำอีกครั้งหลังช่องพิมพ์ว่างแล้ว (เฉพาะถ้าหน้าต่างยังเปิดอยู่และยังไม่ได้โฟกัส)
+  if (args.focus) {
+    try {
+      $.clock.after(250, async () => {
+        try {
+          // ผู้ใช้ปิดไปแล้ว (ไม่อยู่ในรายการ) หรือได้โฟกัสแล้ว: ไม่ต้องทำอะไร
+          const mine = (await $.ui.panes()).find(x => x.id === PANE)
+          if (mine && !mine.isFocused) await $.ui.open(args)
+        } catch {
+          // เปิดไม่ได้: ข้าม
+        }
+      })
+    } catch {
+      // ตั้งเวลาไม่ได้: ใช้ผลการเปิดครั้งแรก
+    }
+  }
   return opened.isPlaced
 }
 
