@@ -42,6 +42,8 @@ declare module 'claude-code' {
       statsSince: number
       stopNext: string[]
       useNext: string[]
+      autoUse: Record<string, boolean>
+      isAutoUseOpen: boolean
       heldPrompt: string
       bandHidden: string
     }

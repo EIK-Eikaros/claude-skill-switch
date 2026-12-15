@@ -519,7 +519,7 @@ test('เปิดเองก่อนส่งข้อความแรก: 
 })
 
 test('เปิด skill จากหน้าต่างระหว่าง session: Claude ใช้ในข้อความถัดไปครั้งเดียว', async ($, on) => {
-  engine(on)
+  engine(on, { autoUse: { 'caveman:caveman': true } })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.command.run(run('off caveman my-notes'))
   await $.command.run(RUN as any)
@@ -879,4 +879,74 @@ test('ปิดตัวของ plugin ที่ไม่มีชื่อซ
   engine(on, { startMode: 'remember', disabled: ['marketing:seo-audit'] })
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   expect((await $.tool.call({ tool: 'Skill', skill: 'seo-audit' })).deny).toMatch(/ถูกปิด/)
+})
+
+// ── เปิดแล้วใช้เลย: ตั้งต่อ skill ──
+const MODE_DEMO = { name: 'mode-demo', description: 'Switches all replies to a short style', source: 'user' }
+const sent = async ($: any, text: string) =>
+  ((await $.prompt.submit({ text, origin: { kind: 'composer' } } as any)).context ?? []).join()
+
+test('เปิดแล้วใช้เลย: เดาจากคำอธิบาย ตัวอื่นแค่เปิดไว้', async ($, on) => {
+  engine(on, {}, { context: {} }, [MODE_DEMO])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(run('off mode-demo marketing:seo-audit'))
+  await $.command.run(run('on mode-demo marketing:seo-audit'))
+  const first = await sent($, 'ทำงาน')
+  expect(first).toMatch(/เพื่อใช้ทันที: mode-demo/)
+  expect(first).not.toMatch(/ใช้ทันที:.*seo-audit/)
+  expect(await sent($, 'ต่อ')).not.toMatch(/ใช้ทันที/)
+})
+
+test('เปิดแล้วใช้เลย: ติ๊กใน Manage แล้วจำไว้ และแก้ค่าที่เดาได้', async ($, on) => {
+  const store = engine(on, {}, { context: {} }, [MODE_DEMO])
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'autouse-folder' })
+  await ui.press({ key: 'autouse:marketing:seo-audit' })
+  await ui.press({ key: 'autouse:mode-demo' })
+  expect(store.get('autoUse')).toEqual({ 'marketing:seo-audit': true, 'mode-demo': false })
+  await ui.unmount()
+  await $.command.run(run('off mode-demo marketing:seo-audit'))
+  await $.command.run(run('on mode-demo marketing:seo-audit'))
+  const msg = await sent($, 'ทำงาน')
+  expect(msg).toMatch(/เพื่อใช้ทันที: marketing:seo-audit/)
+  expect(msg).not.toMatch(/ใช้ทันที:.*mode-demo/)
+})
+
+test('เปิดแล้วใช้เลย: ใช้กับชุดและ >sk set', async ($, on) => {
+  engine(on, {
+    autoUse: { 'my-notes': true },
+    presets: [{ name: 'งาน', on: ['my-notes', 'caveman:caveman'] }],
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(run('off my-notes'))
+  await $.command.run(run('set งาน'))
+  expect(await sent($, 'ใช้ชุด')).toMatch(/เพื่อใช้ทันที: my-notes/)
+})
+
+test('เปิดแล้วใช้เลย: หน้าเลือกตอนเริ่ม session เปิดตัวที่ติ๊กไว้แล้วใช้เลย', async ($, on) => {
+  const store = engine(on, { askOnStart: true, autoUse: { 'my-notes': true } })
+  store.delete('startMode')
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.prompt.submit({ text: 'งานแรก', origin: { kind: 'composer' } } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'skill:my-notes' })
+  await ui.press({ key: 'welcome-start' })
+  await ui.unmount()
+  expect(await sent($, 'งานแรก')).toMatch(/เพื่อใช้ทันที: my-notes/)
+})
+
+test('เปิดแล้วใช้เลย: ตอนแก้ชุดไม่สั่งใช้', async ($, on) => {
+  engine(on, { autoUse: { 'my-notes': true }, presets: [{ name: 'งาน', on: ['caveman:caveman'] }] })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  await $.command.run(RUN as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'manage' })
+  await ui.press({ key: 'preset-edit:งาน' })
+  await ui.press({ key: 'skill:my-notes' })
+  await ui.press({ key: 'edit-cancel' })
+  await ui.unmount()
+  expect(await sent($, 'ต่อ')).not.toMatch(/ใช้ทันที/)
 })

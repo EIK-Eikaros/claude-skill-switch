@@ -114,6 +114,43 @@ const bandHidden = atom({ plugin: 'switch-skill', key: 'bandHidden' } as const, 
 const heldPrompt = atom({ plugin: 'switch-skill', key: 'heldPrompt' } as const, '')
 // skill ที่ผู้ใช้เพิ่งเปิดจากหน้าต่าง: บอก Claude ให้เรียกใช้ในข้อความถัดไป
 const useNext = atom({ plugin: 'switch-skill', key: 'useNext' } as const, [] as string[])
+// skill ที่ตั้งไว้ว่า "เปิดแล้วใช้เลย" (ค่าที่ผู้ใช้เลือกเอง; ตัวที่ไม่ได้เลือกใช้ค่าเดาจากคำอธิบาย)
+const STORE_AUTO_USE = 'autoUse'
+const autoUse = atom({ plugin: 'switch-skill', key: 'autoUse' } as const, {} as Record<string, boolean>)
+const isAutoUseOpen = atom({ plugin: 'switch-skill', key: 'isAutoUseOpen' } as const, false)
+
+// คำอธิบายที่บอกว่าเป็น skill แบบ "โหมด" (เปลี่ยนวิธีตอบทั้งแชท): ต้องถูกเรียกก่อนจึงจะมีผล
+const MODE_LIKE =
+  /\b(switch(es)?|chang(e|es)) (all |every |the )?(replies|responses|answers|style|tone)\b|\b(talk|speak|reply|respond) (like|in the style)\b|\bwhenever the user (says|asks for) .{0,60}\bmode\b|\bpersona\b|ทุกคำตอบ|ตอบแบบ|พูดแบบ|โหมด/i
+
+/** เดาจากคำอธิบายว่าเป็น skill แบบโหมดไหม (ใช้เป็นค่าเริ่มต้นเท่านั้น ผู้ใช้แก้เองได้) */
+export function looksLikeMode(description: string): boolean {
+  return MODE_LIKE.test(description)
+}
+
+/** เปิด skill นี้แล้วควรสั่งให้ Claude เรียกใช้เลยไหม: ค่าที่ผู้ใช้เลือกก่อน ไม่มีก็เดาจากคำอธิบาย */
+export function wantsUse(
+  skill: { name: string; description: string },
+  explicit: Readonly<Record<string, boolean>>,
+): boolean {
+  const chosen = explicit[skill.name]
+  return typeof chosen === 'boolean' ? chosen : looksLikeMode(skill.description)
+}
+
+async function loadAutoUse($: EngineInterface): Promise<void> {
+  const raw = await $.store.get(STORE_AUTO_USE)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return
+  const map: Record<string, boolean> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) if (typeof v === 'boolean') map[k] = v
+  await update($, autoUse, () => map)
+}
+
+async function setAutoUse($: EngineInterface, name: string, value: boolean): Promise<void> {
+  const next = { ...(await read($, autoUse)), [name]: value }
+  await update($, autoUse, () => next)
+  await $.store.set(STORE_AUTO_USE, next)
+}
+
 // skill ที่เพิ่งถูกปิดระหว่าง session: บอก Claude ให้เลิกทำตามในข้อความถัดไป
 const stopNext = atom({ plugin: 'switch-skill', key: 'stopNext' } as const, [] as string[])
 // ── ชุด skill ที่ตั้งชื่อเอง + ชุดเริ่มต้นของแต่ละโปรเจกต์ (จำข้าม session ใน $.store) ──
@@ -551,6 +588,7 @@ async function restoreSession($: EngineInterface): Promise<boolean> {
     | undefined
   const mode = await loadStartMode($)
   await update($, startMode, () => mode)
+  await loadAutoUse($)
   await update($, askOnStart, () => true)
   if ((await $.store.get(STORE_ASK)) === false) await update($, askOnStart, () => false)
   if (saved) {
@@ -632,6 +670,18 @@ async function setDisabled(
   // ตัวที่เพิ่งปิด: ให้ Claude เลิกทำตาม / ตัวที่เปิดกลับก่อนส่ง: ไม่ต้องบอก
   const newlyOff = after.filter(n => !before.includes(n))
   await update($, stopNext, l => [...new Set([...l.filter(n => after.includes(n)), ...newlyOff])])
+  // ตัวที่เพิ่งเปิดและตั้งไว้ว่า "เปิดแล้วใช้เลย": ให้ Claude เรียกใช้ในข้อความถัดไป (ไม่นับตอนแก้ชุด)
+  const newlyOn = before.filter(n => !after.includes(n))
+  let queued: string[] = []
+  if (newlyOn.length > 0 && !(await read($, editingSet))) {
+    const explicit = await read($, autoUse)
+    const info = (await read($, skills)) as readonly SkillInfo[]
+    queued = newlyOn.filter(n =>
+      wantsUse({ name: n, description: info.find(x => x.name === n)?.description ?? '' }, explicit),
+    )
+  }
+  await update($, useNext, l => [...new Set([...l.filter(n => !after.includes(n)), ...queued])])
+  if (queued.length > 0) $.ui.toast(t('toast.useNext', { name: queued.map(shortName).join(', ') }))
   await saveIfPersistent($)
 }
 
@@ -1125,6 +1175,8 @@ export const register: Register = on => {
     const groupsOpen = new Set(await read($, openGroups))
     const view = (await read($, filter)) as Filter
     const settingsOpen = await read($, isSettingsOpen)
+    const autoUseOpen = await read($, isAutoUseOpen)
+    const autoUseMap = await read($, autoUse)
     const editing = await read($, editingSet)
     const offSet = new Set(off)
 
@@ -1215,16 +1267,8 @@ export const register: Register = on => {
       (shortCount.get(shortName(s.name)) ?? 0) > 1 ? s.name : shortName(s.name)
 
     // แถว: ชื่อ + คำอธิบาย ทางซ้าย, สวิตช์ชิดขวา — แตะตรงไหนก็สลับ
-    // แตะแถวเพื่อเปิด/ปิด ระหว่าง session: เปิดแล้วให้ Claude ใช้ในข้อความถัดไปเลย
-    const toggleRow = async (name: string, isOff: boolean) => {
-      await toggleMany([name], !isOff)
-      if (isOff && !welcome && !editing) {
-        await update($, useNext, l => (l.includes(name) ? l : [...l, name]))
-        $.ui.toast(t('toast.useNext', { name: shortName(name) }))
-      } else if (!isOff) {
-        await update($, useNext, l => l.filter(n => n !== name))
-      }
-    }
+    // แตะแถวเพื่อเปิด/ปิด (ตัวที่ตั้งไว้ว่า "เปิดแล้วใช้เลย" ถูกสั่งใช้ใน setDisabled)
+    const toggleRow = (name: string, isOff: boolean) => toggleMany([name], !isOff)
 
     const row = (skill: SkillInfo) => {
       const isOff = offSet.has(skill.name)
@@ -1699,6 +1743,50 @@ export const register: Register = on => {
                 {divider('div:default:top')}
                 {entries(defaults, 'default')}
                 {divider('div:default:end')}
+              </Box>
+            )}
+          </Box>
+
+          <Box flexDirection="column">
+            <Button
+              key="autouse-folder"
+              plain
+              label={t('autoUse.title')}
+              onPress={() => update($, isAutoUseOpen, open => !open)}
+            >
+              <Text bold>{`${autoUseOpen ? '▾' : '▸'} ${t('autoUse.title')}`}</Text>
+            </Button>
+            {autoUseOpen && (
+              <Box flexDirection="column" marginLeft={2}>
+                <Text dimColor size="footnote">
+                  {t('autoUse.hint')}
+                </Text>
+                {divider('div:autouse:top')}
+                {[...all]
+                  .sort((a, b) => a.name.localeCompare(b.name))
+                  .map(s => {
+                    const chosen = autoUseMap[s.name]
+                    const isOn = wantsUse(s, autoUseMap)
+                    return (
+                      <Button
+                        key={`autouse:${s.name}`}
+                        plain
+                        label={`${isOn ? '[x]' : '[ ]'} ${s.name}`}
+                        onPress={spaceable(`autouse:${s.name}`, () => setAutoUse($, s.name, !isOn))}
+                      >
+                        <Box flexDirection="row" alignItems="center" gap={2} paddingY="xs" paddingX="xs">
+                          <Box flexGrow={1} flexShrink={1}>
+                            <Text wrap="truncate-end">
+                              {s.name}
+                              {typeof chosen !== 'boolean' && isOn ? <Text dimColor>{`  ${t('autoUse.guess')}`}</Text> : null}
+                            </Text>
+                          </Box>
+                          {switchView(isOn ? 'on' : 'off', t(isOn ? 'autoUse.on' : 'autoUse.off'))}
+                        </Box>
+                      </Button>
+                    )
+                  })}
+                {divider('div:autouse:end')}
               </Box>
             )}
           </Box>

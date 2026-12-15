@@ -14,6 +14,7 @@ A Claude Code mod that lets you turn skills on and off one at a time, and choose
 - **Skill sets:** set the switches, press "+ Save as set" and name it. Each set becomes a button under the three-way switch; one press switches everything to that set. A set remembers the skills that are on, so skills installed later stay off in it. Edit, rename or delete sets under "Manage ›". Edit takes you back to the switches with Save and Cancel. When the switches match a set, the band above the prompt box shows its name.
 - **Tokens saved:** hover the ⓘ next to the count to see about how many tokens the skills you turned off save in every message.
 - **New skills:** when a newly installed skill is not in any of your sets, the pane tells you once, so you can add it with Edit.
+- **Use as soon as it's on:** under Manage › "Skills to use as soon as they're on", tick the skills Claude should call with your next message right after you turn them on (good for mode skills like caveman). Skills that look like modes are ticked for you from their description; change any of them. Unticked skills are just made available. It applies to the switches, sets, `>sk on` and the start-of-session picker, but not while editing a set.
 - **History and stats:** "History ›" next to Manage lists recently used skills and, for every skill, its tokens, how often it was used and when. Sort by most tokens, recently used or most used. Counting starts with this version and stays on your computer; nothing is sent to Claude.
 - **`/sk set <name>`:** switch to a set without opening the pane.
 - **Per-project start:** under "Manage ›", "Start with" also lists your sets. Picking a set applies to the current folder only; the other choices apply to every project.
@@ -83,6 +84,7 @@ mod สำหรับ Claude Code: พิมพ์ `/sk` เพื่อเป�
 - แต่ละชุดเป็นปุ่มใต้สวิตช์สามทาง กดครั้งเดียวสลับทั้งชุด แก้ไข เปลี่ยนชื่อ หรือลบได้ในหน้า "จัดการ" กดแก้ไขแล้วจะกลับไปที่สวิตช์ พร้อมปุ่มบันทึกและยกเลิก
 - ชี้เมาส์ที่ ⓘ ข้างตัวนับ เพื่อดูว่าปิด skill แล้วประหยัด token ราวเท่าไรต่อข้อความ
 - ติดตั้ง skill ใหม่ที่ยังไม่อยู่ในชุดไหน หน้าต่างจะแจ้งครั้งเดียว เพิ่มเข้าชุดได้ด้วย "แก้ไข"
+- "จัดการ ›" มีหัวข้อ "skill ที่ใช้เลยเมื่อเปิด" ติ๊กตัวที่อยากให้ Claude เรียกใช้ในข้อความถัดไปทันทีที่คุณเปิด (เหมาะกับ skill แบบโหมด เช่น caveman) ตัวที่ดูเหมือนโหมดจะถูกติ๊กให้จากคำอธิบาย แก้เองได้ ตัวที่ไม่ติ๊กแค่เปิดไว้ให้เรียกได้ ใช้กับสวิตช์ ชุด `>sk on` และหน้าเลือกตอนเริ่ม session แต่ไม่ใช้ตอนแก้ชุด
 - "ประวัติ ›" ข้าง "จัดการ" แสดง skill ที่ใช้ล่าสุด และของทุก skill ว่ากิน token เท่าไร ใช้กี่ครั้ง ล่าสุดเมื่อไร เรียงตาม token มากสุด ใช้ล่าสุด หรือใช้บ่อยสุด เริ่มนับตั้งแต่เวอร์ชันนี้ เก็บในเครื่องเท่านั้น ไม่ส่งให้ Claude
 - พิมพ์ `/sk set <ชื่อชุด>` เพื่อสลับชุดโดยไม่ต้องเปิดหน้าต่าง
 - ในหน้า "จัดการ" ช่อง "เริ่มด้วย" เลือกชุดได้: session ใหม่ในโฟลเดอร์นั้นจะเริ่มด้วยชุดนั้น ตัวเลือกอื่นใช้กับทุกโปรเจกต์

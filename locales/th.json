@@ -142,5 +142,10 @@
   "time.justNow": "เมื่อครู่",
   "time.minutes": "{n} นาทีก่อน",
   "time.hours": "{n} ชั่วโมงก่อน",
-  "time.days": "{n} วันก่อน"
+  "time.days": "{n} วันก่อน",
+  "autoUse.title": "skill ที่ใช้เลยเมื่อเปิด",
+  "autoUse.hint": "ตัวที่ติ๊กไว้ Claude จะเรียกใช้ในข้อความถัดไปทันทีที่คุณเปิด (เหมาะกับ skill แบบโหมด เช่น caveman) ตัวอื่นแค่เปิดไว้ให้เรียกได้",
+  "autoUse.on": "ใช้เลย",
+  "autoUse.off": "แค่เปิด",
+  "autoUse.guess": "(เดาจากคำอธิบาย)"
 }

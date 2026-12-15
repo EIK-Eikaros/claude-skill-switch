@@ -142,5 +142,10 @@
   "time.justNow": "just now",
   "time.minutes": "{n} min ago",
   "time.hours": "{n} h ago",
-  "time.days": "{n} days ago"
+  "time.days": "{n} days ago",
+  "autoUse.title": "Skills to use as soon as they're on",
+  "autoUse.hint": "For ticked skills, Claude calls them with your next message right after you turn them on (good for mode skills like caveman). Others are just made available.",
+  "autoUse.on": "use now",
+  "autoUse.off": "just on",
+  "autoUse.guess": "(guessed from description)"
 }

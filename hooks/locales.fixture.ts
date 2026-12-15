@@ -144,7 +144,12 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "time.justNow": "just now",
     "time.minutes": "{n} min ago",
     "time.hours": "{n} h ago",
-    "time.days": "{n} days ago"
+    "time.days": "{n} days ago",
+    "autoUse.title": "Skills to use as soon as they're on",
+    "autoUse.hint": "For ticked skills, Claude calls them with your next message right after you turn them on (good for mode skills like caveman). Others are just made available.",
+    "autoUse.on": "use now",
+    "autoUse.off": "just on",
+    "autoUse.guess": "(guessed from description)"
   },
   "th": {
     "_name": "ไทย",
@@ -290,6 +295,11 @@ export const LOCALES: Record<string, Record<string, string>> = {
     "time.justNow": "เมื่อครู่",
     "time.minutes": "{n} นาทีก่อน",
     "time.hours": "{n} ชั่วโมงก่อน",
-    "time.days": "{n} วันก่อน"
+    "time.days": "{n} วันก่อน",
+    "autoUse.title": "skill ที่ใช้เลยเมื่อเปิด",
+    "autoUse.hint": "ตัวที่ติ๊กไว้ Claude จะเรียกใช้ในข้อความถัดไปทันทีที่คุณเปิด (เหมาะกับ skill แบบโหมด เช่น caveman) ตัวอื่นแค่เปิดไว้ให้เรียกได้",
+    "autoUse.on": "ใช้เลย",
+    "autoUse.off": "แค่เปิด",
+    "autoUse.guess": "(เดาจากคำอธิบาย)"
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "switch-skill",
-  "version": "0.10.3",
+  "version": "0.11.0",
   "description": "Turn skills on and off one by one with /sk, and start new sessions with only the skills you choose. Thai and English UI.",
   "author": {
     "name": "EIK-Eikaros"
