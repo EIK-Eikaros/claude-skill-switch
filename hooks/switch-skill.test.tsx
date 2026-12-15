@@ -133,7 +133,7 @@ test('ค้นหาแล้วกรองรายการ', async ($, on) 
   await ui.unmount()
 })
 
-import { filterListing, isDefaultSkill, matchDisabled, segmentSvg, switchSvg } from './register'
+import { arrowAction, filterListing, isDefaultSkill, matchDisabled, segmentSvg, switchSvg } from './register'
 
 test('ตัด skill ที่ถูกปิดออกจาก skill_listing', async () => {
   const text = [
@@ -960,4 +960,13 @@ test('มีเฉพาะ >sk ติดกันที่ทำงาน: sk �
     expect((out as any).drop).toBeUndefined()
   }
   expect((await $.prompt.submit({ text: '>sk', origin: { kind: 'composer' } } as any) as any).drop).toBeDefined()
+})
+
+test('เทอร์มินัล: ลูกศรขึ้นลงเดินทีละปุ่มแม้อยู่บนดรอปดาวน์ ซ้ายขวาเลือกค่าในดรอปดาวน์', async () => {
+  expect(arrowAction('down', 'language')).toBe('abovePrompt:next')
+  expect(arrowAction('up', 'skill:my-notes')).toBe('abovePrompt:previous')
+  expect(arrowAction('right', 'language')).toBe('abovePrompt:highlightNext')
+  expect(arrowAction('left', 'start-mode')).toBe('abovePrompt:highlightPrevious')
+  // ช่องค้นหาต้องเลื่อนเคอร์เซอร์ซ้ายขวาได้ตามปกติ
+  expect(arrowAction('left', 'search')).toBeUndefined()
 })

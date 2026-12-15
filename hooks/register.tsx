@@ -708,15 +708,20 @@ async function openPane($: EngineInterface, focus = false): Promise<boolean> {
       ? { id: PANE, title, focus: true as const }
       : { id: PANE, title }
   const opened = await $.ui.open(args)
-  // โฟกัสเป็นแค่คำขอ: ตอนที่ hook ทำงาน ช่องพิมพ์ยังมีข้อความ (">sk" หรือ "/sk") จึงอาจถูกปฏิเสธ
-  // เปิดซ้ำอีกครั้งหลังช่องพิมพ์ว่างแล้ว (เฉพาะถ้าหน้าต่างยังเปิดอยู่และยังไม่ได้โฟกัส)
+  // โฟกัสเป็นแค่คำขอ: แอปให้เฉพาะตอนช่องพิมพ์ว่าง แต่ข้อความที่ถูก drop (">sk") ถูกคืนกลับช่องพิมพ์
+  // จึงล้าง ">sk" ออกก่อน แล้วขอซ้ำ (เฉพาะถ้าหน้าต่างยังเปิดอยู่และยังไม่ได้โฟกัส)
   if (args.focus) {
     try {
       $.clock.after(250, async () => {
         try {
           // ผู้ใช้ปิดไปแล้ว (ไม่อยู่ในรายการ) หรือได้โฟกัสแล้ว: ไม่ต้องทำอะไร
           const mine = (await $.ui.panes()).find(x => x.id === PANE)
-          if (mine && !mine.isFocused) await $.ui.open(args)
+          if (!mine || mine.isFocused) return
+          // ล้างเฉพาะคำสั่งของเราเอง ข้อความอื่นที่ผู้ใช้พิมพ์อยู่ไม่แตะ
+          if (isTerminal && QUICK.test((await $.prompt.read()).text.trim())) {
+            await $.prompt.fill({ text: '', mode: 'replace' })
+          }
+          await $.ui.open(args)
         } catch {
           // เปิดไม่ได้: ข้าม
         }
@@ -924,6 +929,22 @@ async function chooseStartMode($: EngineInterface, id: StartMode): Promise<void>
   $.ui.toast(t('toast.nextSession', { mode: startLabel(id) }))
 }
 
+// ดรอปดาวน์ในหน้าต่าง: ในเทอร์มินัลใช้ซ้าย/ขวาเลือกค่า แล้ว Enter ยืนยัน
+const SELECT_KEYS = ['language', 'start-mode', 'stats-sort']
+
+/**
+ * ลูกศรในเทอร์มินัล: ขึ้น/ลงเดินทีละปุ่มเหมือน Tab / Shift+Tab เสมอ
+ * (เดิมดรอปดาวน์กินลูกศรไว้เลือกค่าของตัวเอง โฟกัสจึงติดอยู่ที่นั่น)
+ */
+export function arrowAction(key: string, focused: string): string | undefined {
+  if (key === 'down') return 'abovePrompt:next'
+  if (key === 'up') return 'abovePrompt:previous'
+  if (!SELECT_KEYS.includes(focused)) return undefined
+  if (key === 'right') return 'abovePrompt:highlightNext'
+  if (key === 'left') return 'abovePrompt:highlightPrevious'
+  return undefined
+}
+
 /** ปุ่มคีย์บอร์ดในหน้าต่าง: true = จัดการแล้ว (ไม่ส่งต่อ) */
 export async function paneKey($: EngineInterface, key: string, shift = false): Promise<boolean> {
   const focused = await read($, paneFocus)
@@ -1044,7 +1065,9 @@ export const register: Register = on => {
   // Space = สลับสวิตช์ที่โฟกัสอยู่; Enter บนสวิตช์ในหน้าเริ่ม session = เริ่มใช้งาน
   on('ui.key', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     if (e.ctrl || e.meta) return next(e)
-    return (await paneKey($, e.key, !!e.shift)) ? {} : next(e)
+    if (await paneKey($, e.key, !!e.shift)) return {}
+    const action = e.shift ? undefined : arrowAction(e.key, await read($, paneFocus))
+    return next(action ? { ...e, action } : e)
   }).catch(($, e, next) => next(e))
 
   // ชั้น 2: แทนเนื้อหา skill (ครอบคลุม /ชื่อ ที่พิมพ์เอง และการโหลดเข้า subagent)
@@ -1286,12 +1309,18 @@ export const register: Register = on => {
     // แตะแถวเพื่อเปิด/ปิด (ตัวที่ตั้งไว้ว่า "เปิดแล้วใช้เลย" ถูกสั่งใช้ใน setDisabled)
     const toggleRow = (name: string, isOff: boolean) => toggleMany([name], !isOff)
 
+    // เทอร์มินัล: โฟกัสเริ่มที่แถวแรกของรายการ กด Space ได้ทันทีที่หน้าต่างเปิด
+    const first = e.surface === 'terminal' ? groupByPlugin(mine)[0] : undefined
+    const firstKey = first && (first.kind === 'skill' ? `skill:${first.skill.name}` : `group:mine:${first.name}`)
+    const startHere = (key: string) => (key === firstKey ? { autoFocus: true as const } : {})
+
     const row = (skill: SkillInfo) => {
       const isOff = offSet.has(skill.name)
       const desc = skill.description.replace(/\s+/g, ' ').trim()
       return (
         <Button
           key={`skill:${skill.name}`}
+          {...startHere(`skill:${skill.name}`)}
           label={`${t(isOff ? 'state.off' : 'state.on')} ${skill.name}`}
           plain
           onPress={spaceable(`skill:${skill.name}`, () => toggleRow(skill.name, isOff))}
@@ -1333,6 +1362,7 @@ export const register: Register = on => {
           <Box flexGrow={1} flexShrink={1}>
             <Button
               key={key}
+              {...startHere(key)}
               plain
               label={`${isOpen ? '▾' : '▸'}  ${name}   ${onCount}/${names.length}`}
               onPress={onToggle}
